@@ -74,7 +74,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .modes button{height:40px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:14px}
 .modes button.on{background:var(--panel);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .modes svg{width:20px;height:20px}
-.dash{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.dash{display:none;align-items:baseline;gap:8px}.driving .dash{display:flex}
+.dash .unit{margin:0}
 .speed{font:700 50px/.9 var(--num);letter-spacing:-2px;font-variant-numeric:tabular-nums;min-width:2ch}
 .unit{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;min-width:0}
@@ -140,6 +141,15 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .driving .top,.driving #modes,.driving #results,.driving #routeChip{display:none!important}
 .driving .side{top:calc(env(safe-area-inset-top,0px) + 76px)}.driving #driveBtn{display:none}
 .driving .speed{font-size:64px}
+#routePanel{display:flex;flex-direction:column;gap:10px}
+#routePanel[hidden]{display:none!important}
+.rphead{display:flex;align-items:flex-start;gap:8px}.rpinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rpinfo b{font:700 26px var(--num);color:var(--accent)}.rpinfo small{color:var(--muted);font-size:14px}
+#routePanel .btn{display:inline-flex;align-items:center;gap:6px}#navGo{flex:1;justify-content:center}
+#stepsList{max-height:34vh;overflow-y:auto;border-top:1px solid var(--line)}
+.step{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.step svg{flex:none;width:24px;height:24px;color:var(--accent)}.step span{flex:1;min-width:0}.step em{font-style:normal;color:var(--muted);font-size:13px;flex:none;font-variant-numeric:tabular-nums}
+.driving #routePanel,.navigating #routePanel{display:none!important}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -182,32 +192,25 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   <button class="card sq on" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
   <button class="card sq" id="compassBtn" hidden aria-label="Поворот карты"><svg viewBox="0 0 24 24" id="compassNeedle"><path d="M12 3l4 9h-8z" fill="#e0393e" stroke="#e0393e"/><path d="M12 21l-4-9h8z"/></svg></button>
   <button class="card sq" id="driveBtn" aria-label="Режим езды"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></svg></button>
-  <button class="card sq" id="tracksBtn" aria-label="Мои поездки"><svg viewBox="0 0 24 24"><path d="M6 19c-2 0-3-1.5-3-3s1-3 3-3h12c2 0 3-1.5 3-3s-1-3-3-3H9"/><circle cx="6" cy="19" r="0.5"/><circle cx="7" cy="7" r="2"/></svg></button>
 </div>
 
-<div class="card" id="routeChip" hidden>
-  <span><b id="routeInfo">—</b></span>
-  <button class="btn" id="navGo" style="height:38px">Поехали</button>
-  <button class="sq" style="width:36px;height:36px" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-</div>
+
 
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
+  <div id="routePanel" hidden>
+    <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeInfo"></small><small id="routeVia"></small></div>
+      <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
+    <div id="stepsList" hidden></div>
+  </div>
   <div class="modes" id="modes">
     <button data-mode="car"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M5 16h14M3 11h18"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/></svg>Машина</button>
     <button data-mode="foot"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 3-6 3 2v4M8 11l3-4 3 1 2 4M12 15l-1-5"/></svg>Пешком</button>
     <button data-mode="bike"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5L15 9M8 6h3"/></svg>Велосипед</button>
   </div>
-  <div class="dash">
-    <div><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div></div>
-    <div class="stats">
-      <div><b id="dist">0.00</b><span id="distUnit">км</span></div>
-      <div><b id="time">0:00</b><span>время</span></div>
-      <div><b id="avg">0.0</b><span>средняя</span></div>
-      <div><b id="gps">—</b><span>точность GPS</span></div>
-    </div>
-    <button id="recBtn" aria-label="Записать поездку"><i></i></button>
-  </div>
+  <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div></div>
+  <div hidden><b id="dist"></b><span id="distUnit"></span><b id="time"></b><b id="avg"></b><b id="gps"></b><button id="recBtn"></button><button id="tracksBtn"></button></div>
 </div>
 
 <div class="shade" id="shade" hidden></div>
@@ -262,7 +265,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.9 бета';
+const VERSION='0.10 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -411,7 +414,7 @@ async function stopRec(){clearInterval(timer);$('recBtn').classList.remove('on')
   else toast('Слишком короткая, не сохранена');
   map.removeLayer(recLine);rec=null;LS.set('recDraft',null);tick()}
 $('recBtn').onclick=()=>rec?stopRec():startRec();
-{const d=LS.get('recDraft',null);if(d&&d.pts)startRec(d)}
+/* запись поездок пока выключена */
 
 /* ---------- Листы ---------- */
 function openSheet(id,modal=true){closeSheets();$('shade').hidden=!modal;$(id).hidden=false}
@@ -600,13 +603,14 @@ async function makeRoute(to,opt={}){routeTo=to;const from=last?last.ll:[map.getC
   if(!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
   try{try{routeData=await routeValhalla(from,to)}catch{routeData=await routeOSRM(from,to)}
     const r={distance:routeData.dist,duration:routeData.dur};
+    prepRoute();
     if(routeLine)map.removeLayer(routeLine);
     routeLine=L.polyline(routeData.coords,{color:css('--route'),weight:7,opacity:.9}).addTo(map);
     if(opt.keepNav&&nav){startNav(true);return true}
-    $('routeInfo').textContent=`${fmtD(r.distance)} ${U().d} · ${fmtMin(r.duration)}`;
-    $('routeChip').hidden=false;setFollow(false);map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,130],paddingBottomRight:[40,200]});return true}
+    showRoutePanel();setFollow(false);
+    map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
   catch{if(!opt.quiet)toast('Не удалось построить маршрут');return false}}
-function clearRoute(){if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routeChip').hidden=true}
+function clearRoute(){if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
@@ -630,15 +634,27 @@ function speak(t){if(!voiceOn||!('speechSynthesis' in window))return;try{speechS
 function setVoiceBtn(){$('navVoice').classList.toggle('off',!voiceOn);$('navVoice').setAttribute('aria-label',voiceOn?'Выключить голос':'Включить голос')}
 $('navVoice').onclick=()=>{voiceOn=!voiceOn;LS.set('voice',voiceOn);setVoiceBtn();if(!voiceOn)try{speechSynthesis.cancel()}catch{}};
 
-function startNav(reroute){const c=routeData.coords,cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));
-  let j=0;const steps=routeData.steps.map(s=>{if(s.i!=null)return{...s,at:cum[Math.min(s.i,cum.length-1)]};let best=j,bd=1e9;for(let i=j;i<c.length;i++){const d=hav(c[i],s.ll);if(d<bd){bd=d;best=i}if(bd<2&&i>best+5)break}j=best;return{...s,at:cum[best]}}).filter(worth);
+function prepRoute(){const c=routeData.coords,cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));
+  let j=0;const all=routeData.steps.map(s=>{if(s.i!=null)return{...s,at:cum[Math.min(s.i,cum.length-1)]};let best=j,bd=1e9;for(let i=j;i<c.length;i++){const d=hav(c[i],s.ll);if(d<bd){bd=d;best=i}if(bd<2&&i>best+5)break}j=best;return{...s,at:cum[best]}});
+  all.forEach((s,i)=>s.len=(all[i+1]?all[i+1].at:cum[cum.length-1])-s.at);routeData.cum=cum;routeData.all=all;routeData.nsteps=all.filter(worth)}
+function arrowSVG(s){if(s.type==='arrive')return '<svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>';if(s.type==='depart')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg>';
+  return `<svg viewBox="0 0 24 24" style="transform:rotate(${ANG[s.mod]||0}deg)"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`}
+function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
+  $('routeTime').textContent=fmtMin(r.dur);
+  $('routeInfo').textContent=`${fmtD(r.dist)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
+  const by={};r.all.forEach(s=>{if(s.name)by[s.name]=(by[s.name]||0)+s.len});const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);
+  $('routeVia').textContent=(top.length?'через '+top.join(' и '):'')+(S.mode==='bike'?(top.length?' · ':'')+'по велодорожкам, где можно':'');
+  $('stepsList').innerHTML=r.all.filter(s=>s.type==='depart'||worth(s)||s.type==='arrive').map(s=>`<div class="step">${arrowSVG(s)}<span>${esc(stepText(s))}</span><em>${s.type==='arrive'?'':fmtDist(s.len)}</em></div>`).join('');
+  $('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги';$('routePanel').hidden=false}
+$('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
+function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo};
-  document.body.classList.add('navigating');$('routeChip').hidden=true;closeSheets();setVoiceBtn();enterDrive();setFollow(true);
+  document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);
   if(!reroute){speak('Маршрут начат. '+(steps[0]?'Через '+sayDist(steps[0].at)+' '+lc1(steps[0].verbal||stepText(steps[0])):''))}else speak('Маршрут перестроен');
   if(last)navUpdate(last.ll,lastKmh,10);else{$('navDist').textContent='';$('navText').textContent='Жду сигнал GPS…'}}
 $('navGo').onclick=()=>{if(!routeData)return;if(!last){toast('Жду сигнал GPS, чтобы начать…');}startNav(false)};
 function endNav(){nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
-  if(routeData){$('routeChip').hidden=false}}
+  if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>{endNav();clearRoute()};
 
 function projectOnRoute(ll){const c=nav.c,lo=Math.max(0,nav.idx-3),hi=Math.min(c.length-1,nav.idx+80);
