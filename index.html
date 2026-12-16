@@ -160,6 +160,13 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #navRow b{font:700 22px var(--num);color:var(--accent)}#navRow small{display:block;color:var(--muted);font-size:13px}
 .navigating #navTop{display:flex}.navigating #navRow{display:flex}.navigating .top,.navigating #modes,.navigating #results,.navigating #routeChip{display:none!important}
 .navigating .side{top:calc(env(safe-area-inset-top,0px) + 120px)}
+.soon{color:#d97a00;font-weight:600}
+.rfilter{display:flex;align-items:center;gap:10px;padding:4px 0 8px}
+.rfilter button{border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:var(--soft);font-size:14px}
+.rfilter button.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.rfilter small{color:var(--muted);font-size:12px}
+.week{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.week .today{color:var(--fg);font-weight:600}
 .empty{color:var(--muted);text-align:center;padding:16px 0}
 #toast{position:absolute;z-index:800;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);transform:translateX(-50%);
   background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;max-width:86%;text-align:center}
@@ -265,7 +272,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.12 бета';
+const VERSION='0.13 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -442,12 +449,17 @@ $('tracksBtn').onclick=()=>{renderTracks();openSheet('tracks')};
 const CATS=[
   {k:'food',n:['supermarket','convenience store'],t:'Продукты',q:'nwr[shop~"^(supermarket|grocery|convenience|greengrocer)$"]',p:['shop:supermarket','shop:convenience','shop:grocery'],w:/^(продукт|магазин|grocer|supermarket|market|food|store|еда)/i},
   {k:'fuel',n:['fuel','gas station'],t:'Заправка',q:'nwr[amenity=fuel]',p:['amenity:fuel'],w:/^(заправ|бензин|fuel|gas)/i},
-  {k:'cafe',n:['cafe','restaurant','fast food'],t:'Кафе и еда',q:'nwr[amenity~"^(cafe|restaurant|fast_food)$"]',p:['amenity:cafe','amenity:restaurant','amenity:fast_food'],w:/^(кафе|ресторан|поесть|cafe|coffee|кофе|restaurant|fast food)/i},
+  {k:'rest',n:['restaurant'],t:'Рестораны',q:'nwr[amenity=restaurant]',p:['amenity:restaurant'],w:/^(ресторан|поесть|обед|ужин|restaurant|dinner|lunch|food near)/i},
+  {k:'fast',n:['fast food'],t:'Фастфуд',q:'nwr[amenity=fast_food]',p:['amenity:fast_food'],w:/^(фастфуд|fast ?food|burger|бургер|пицц|pizza|taco|тако)/i},
+  {k:'cafe',n:['cafe'],t:'Кафе и кофе',q:'nwr[amenity=cafe]',p:['amenity:cafe'],w:/^(кафе|кофе|cafe|coffee|завтрак|breakfast)/i},
+  {k:'bar',n:['bar','pub'],t:'Бары',q:'nwr[amenity~"^(bar|pub)$"]',p:['amenity:bar','amenity:pub'],w:/^(бар|паб|пиво|bar|pub|beer)/i},
   {k:'wc',n:['toilets'],t:'Туалет',q:'nwr[amenity=toilets]',p:['amenity:toilets'],w:/^(туалет|toilet|restroom|wc)/i},
   {k:'water',n:['drinking water'],t:'Вода',q:'nwr[amenity=drinking_water]',p:['amenity:drinking_water'],w:/^(питьев|вода|water)/i},
   {k:'park',n:['parking'],t:'Парковка',q:'nwr[amenity=parking]',p:['amenity:parking'],w:/^(парковк|parking)/i},
   {k:'laundry',n:['laundry'],t:'Прачечная',q:'nwr[shop=laundry]',p:['shop:laundry'],w:/^(прачеч|laundr)/i},
   {k:'camp',n:['campsite'],t:'Кемпинг',q:'nwr[tourism~"^(camp_site|caravan_site)$"]',p:['tourism:camp_site','tourism:caravan_site'],w:/^(кемпинг|camp|ночлег)/i},
+  {k:'motel',n:['motel','hotel'],t:'Мотели и отели',q:'nwr[tourism~"^(motel|hotel)$"]',p:['tourism:motel','tourism:hotel'],w:/^(мотел|отел|гостиниц|motel|hotel)/i},
+  {k:'carfix',n:['car repair'],t:'Автосервис',q:'nwr[shop~"^(car_repair|tyres)$"]',p:['shop:car_repair','shop:tyres'],w:/^(автосервис|ремонт машин|шиномонтаж|car repair|mechanic|tire|tyre)/i},
   {k:'pharmacy',n:['pharmacy'],t:'Аптека',q:'nwr[amenity=pharmacy]',p:['amenity:pharmacy'],w:/^(аптек|pharmac|drug)/i},
   {k:'atm',n:['atm'],t:'Банкомат',q:'nwr[amenity=atm]',p:['amenity:atm'],w:/^(банкомат|atm|cash)/i},
   {k:'bike',n:['bicycle shop'],t:'Веломагазин',q:'nwr[shop=bicycle]',p:['shop:bicycle'],w:/^(веломаг|велоремонт|bike|bicycle)/i},
@@ -468,22 +480,45 @@ function fmtDist(m){if(S.units==='mi'){const mi=m/1609.34;return mi<0.1?Math.rou
   return m<1000?Math.round(m/10)*10+' м':(m/1000).toFixed(m<10000?1:0)+' км'}
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-/* Часы работы OSM: «Mo-Fr 08:00-20:00; Sa 09:00-18:00», «24/7». true/false, null — не понять */
-function isOpen(oh){if(!oh)return null;oh=oh.trim();if(oh==='24/7')return true;
-  const D=['Su','Mo','Tu','We','Th','Fr','Sa'],now=new Date(),d=now.getDay(),m=now.getHours()*60+now.getMinutes();let res=null,seen=false;
-  for(const rule of oh.split(';')){const r=rule.trim();if(!r)continue;
+/* Часы работы OSM → расписание по дням и статус как в Google («Открыто · до 21:00», «Скоро закроется») */
+const WD=['Su','Mo','Tu','We','Th','Fr','Sa'],WDRU=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+function parseOH(oh){if(!oh)return null;oh=oh.trim();if(oh==='24/7')return{all:true};
+  const week=[null,null,null,null,null,null,null];let any=false;
+  const rules=oh.split(/;|,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/).map(r=>r.trim()).filter(Boolean);
+  for(const r of rules){if(/^(PH|SH)\b/.test(r))continue;
     const mm=r.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)?\s*(.*)$/);if(!mm)return null;
-    let applies=!mm[1];if(mm[1])seen=true;
-    if(mm[1])for(const part of mm[1].split(',')){if(!part)continue;const [a,b]=part.split('-');let i=D.indexOf(a);const ib=b?D.indexOf(b):i;
-      for(let n=0;n<7;n++){if(i===d)applies=true;if(i===ib)break;i=(i+1)%7}}
-    if(!applies)continue;const times=mm[2].trim();
-    if(/^(off|closed)$/i.test(times)){res=false;continue}
-    let open=false;for(const tr of times.split(',')){const t=tr.trim().match(/^(\d\d?):(\d\d)-(\d\d?):(\d\d)$/);if(!t)return null;
-      const s=+t[1]*60+ +t[2],e=+t[3]*60+ +t[4];if(e>s?(m>=s&&m<e):(m>=s||m<e))open=true}
-    res=open}
-  return res===null&&seen?false:res}
-function openBadge(oh){const o=isOpen(oh);return o===true?'<span class="open">Открыто</span>':o===false?'<span class="closed">Закрыто</span>':''}
-
+    let days=[0,1,2,3,4,5,6];if(mm[1]){days=[];for(const part of mm[1].split(',')){if(!part)continue;const [a,b]=part.split('-');let i=WD.indexOf(a);const ib=b?WD.indexOf(b):i;
+      for(let n=0;n<7;n++){days.push(i);if(i===ib)break;i=(i+1)%7}}}
+    const tm=mm[2].replace(/\s*(PH|SH)\s*off/g,'').trim();let ranges;
+    if(/^(off|closed)$/i.test(tm))ranges=[];
+    else if(/^24\/7$/.test(tm)||tm==='00:00-24:00')ranges=[[0,1440]];
+    else{ranges=[];for(const tr of tm.split(',')){const t=tr.trim().match(/^(\d\d?):(\d\d)-(\d\d?):(\d\d)\+?$/);if(!t)return null;
+      const s=+t[1]*60+ +t[2];let e=+t[3]*60+ +t[4];if(e<=s)e+=1440;ranges.push([s,e])}}
+    days.forEach(d=>week[d]=ranges);any=true}
+  return any?{week:week.map(x=>x||[])}:null}
+const hhmm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+/* статус: {open:true/false, soon, text, cls} или null */
+function ohStatus(oh,now=new Date()){const P=parseOH(oh);if(!P)return null;
+  if(P.all)return{open:true,text:'Открыто круглосуточно',cls:'open'};
+  const day0=new Date(now);day0.setHours(0,0,0,0);const nowM=(now-day0)/60000,iv=[];
+  for(let off=-1;off<=7;off++){const d=(now.getDay()+off+7)%7;P.week[d].forEach(([s,e])=>iv.push([off*1440+s,off*1440+e]))}
+  iv.sort((a,b)=>a[0]-b[0]);const merged=[];iv.forEach(x=>{const l=merged[merged.length-1];if(l&&x[0]<=l[1])l[1]=Math.max(l[1],x[1]);else merged.push([...x])});
+  const cur=merged.find(([s,e])=>s<=nowM&&nowM<e);
+  const when=m=>{const dd=Math.floor(m/1440);return (dd===0?'':dd===1?'завтра ':'в '+WDRU[(now.getDay()+dd)%7].toLowerCase()+' ')+hhmm(m)};
+  if(cur){if(cur[1]-nowM>=7*1440)return{open:true,text:'Открыто круглосуточно',cls:'open'};
+    const left=cur[1]-nowM;return left<=60?{open:true,soon:true,text:'Скоро закроется · в '+hhmm(cur[1]),cls:'soon'}:{open:true,text:'Открыто · до '+when(cur[1]),cls:'open'}}
+  const nx=merged.find(([s])=>s>nowM);if(!nx)return{open:false,text:'Закрыто',cls:'closed'};
+  return nx[0]-nowM<=60?{open:false,soon:true,text:'Скоро откроется · в '+hhmm(nx[0]),cls:'soon'}:{open:false,text:'Закрыто · откроется '+when(nx[0]),cls:'closed'}}
+function isOpen(oh){const s=ohStatus(oh);return s?s.open:null}
+function openBadge(oh){const s=ohStatus(oh);return s?`<span class="${s.cls}">${s.text}</span>`:''}
+function weekTable(oh){const P=parseOH(oh);if(!P)return '';if(P.all)return '';const today=new Date().getDay();
+  return '<div class="week">'+[1,2,3,4,5,6,0].map(d=>`<span class="${d===today?'today':''}">${WDRU[d]}</span><span class="${d===today?'today':''}">${P.week[d].length?P.week[d].map(([s,e])=>e-s>=1440?'круглосуточно':hhmm(s)+'–'+hhmm(e)).join(', '):'закрыто'}</span>`).join('')+'</div>'}
+const CUISINE={american:'американская',mexican:'мексиканская',pizza:'пицца',chinese:'китайская',japanese:'японская',sushi:'суши',thai:'тайская',italian:'итальянская',
+  burger:'бургеры',sandwich:'сэндвичи',coffee_shop:'кофе',seafood:'морепродукты',indian:'индийская',vietnamese:'вьетнамская',breakfast:'завтраки',chicken:'курица',
+  donut:'пончики',ice_cream:'мороженое',steak_house:'стейки',bbq:'барбекю',barbecue:'барбекю',korean:'корейская',mediterranean:'средиземноморская',greek:'греческая',
+  french:'французская',vegetarian:'вегетарианская',vegan:'веганская',asian:'азиатская',tex_mex:'техмекс',taco:'тако',noodle:'лапша',ramen:'рамен',bagel:'бейглы',
+  diner:'дайнер',regional:'местная',bakery:'выпечка',juice:'соки',tea:'чай',hawaiian:'гавайская',pho:'фо',kebab:'кебаб',fish_and_chips:'фиш-энд-чипс'};
+const cuisineRu=c=>c?c.split(/[;,]/).map(x=>CUISINE[x.trim().toLowerCase()]||x.trim().replace(/_/g,' ')).slice(0,3).join(', '):'';
 async function getJSON(url,opt,ms=25000){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 const OP_EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
@@ -509,8 +544,8 @@ const photon=(q,n,extra='')=>{const [lat,lon]=here();return getJSON(`https://pho
 const sugBox=$('results');let sugT=null,sugN=0;
 function showCats(){sugBox.innerHTML='<div class="chips"></div>';
   CATS.forEach(c=>{const b=document.createElement('button');b.textContent=c.t;b.onclick=()=>{$('q').value=c.t;catSearch(c)};sugBox.firstChild.appendChild(b)});sugBox.hidden=false}
-function rowHTML(p,i){return `<span class="rn"><b>${esc(p.name)}</b><em>${p.d!=null?fmtDist(p.d):''}</em></span>
-  <small>${esc([p.kind,p.addr].filter(Boolean).join(' · '))}</small>${p.tags?.opening_hours?'<small>'+openBadge(p.tags.opening_hours)+'</small>':''}`}
+function rowHTML(p,i){const t=p.tags||{};return `<span class="rn"><b>${esc(p.name)}</b><em>${p.d!=null?fmtDist(p.d):''}</em></span>
+  <small>${esc([p.kind,cuisineRu(t.cuisine),p.addr].filter(Boolean).join(' · '))}</small>${t.opening_hours&&ohStatus(t.opening_hours)?'<small>'+openBadge(t.opening_hours)+'</small>':''}`}
 $('q').addEventListener('focus',()=>{if(!$('q').value.trim())showCats()});
 $('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);if(!q){showCats();return}if(q.length<2)return;
   sugT=setTimeout(async()=>{const my=++sugN;const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
@@ -525,14 +560,28 @@ map.on('click',()=>{sugBox.hidden=true});
 
 /* Список результатов внизу, точки на карте */
 const found=L.layerGroup().addTo(map);let lastResults=null;
-function showResults(title,items,emptyMsg){sugBox.hidden=true;found.clearLayers();
+let openOnly=false;
+function showResults(title,items,emptyMsg,keep){sugBox.hidden=true;found.clearLayers();
   if(!items.length){toast(emptyMsg||'Рядом ничего не нашлось');return}
-  const me=here();items.forEach(p=>p.d=hav(me,p.ll));items.sort((a,b)=>a.d-b.d);items=items.slice(0,20);lastResults={title,items};
+  const me=here();items.forEach(p=>p.d=hav(me,p.ll));items.sort((a,b)=>a.d-b.d);if(!keep)openOnly=false;lastResults={title,items,emptyMsg};
+  const known=items.filter(p=>p.tags&&p.tags.opening_hours&&ohStatus(p.tags.opening_hours)).length;
+  let list=openOnly?items.filter(p=>p.tags&&isOpen(p.tags.opening_hours)):items;list=list.slice(0,20);
   $('rtitle').textContent=title;const body=$('rbody');body.innerHTML='';
+  if(known){const f=document.createElement('div');f.className='rfilter';
+    f.innerHTML=`<button class="${openOnly?'on':''}">Открыто сейчас</button><small>${openOnly?'Места без часов работы скрыты':known+' из '+items.length+' с часами работы'}</small>`;
+    f.firstChild.onclick=()=>{openOnly=!openOnly;showResults(title,items,emptyMsg,true)};body.appendChild(f)}
+  if(!list.length){const e=document.createElement('div');e.className='empty';e.textContent='Сейчас ничего не открыто рядом';body.appendChild(e)}
+  items=list;
   items.forEach((p,i)=>{const b=document.createElement('button');b.className='rrow';b.innerHTML=`<span class="num">${i+1}</span><span class="rt">${rowHTML(p)}</span>`;
     b.onclick=()=>openPlace(p,true);body.appendChild(b);
     L.marker(p.ll,{icon:L.divIcon({className:'',html:`<div class="npin">${i+1}</div>`,iconSize:[24,24],iconAnchor:[12,12]})}).on('click',()=>openPlace(p,true)).addTo(found)});
   openSheet('rsheet',false);setFollow(false);
+  // у найденных по названию нет часов работы — догрузить одним запросом
+  const need=items.filter(p=>!p.tags&&p.osm&&p.osm.id&&p.osm.type);
+  if(need.length&&!keep&&navigator.onLine){const by={node:[],way:[],relation:[]};need.forEach(p=>by[p.osm.type]&&by[p.osm.type].push(p.osm.id));
+    const q='[out:json][timeout:15];('+Object.entries(by).filter(([,v])=>v.length).map(([k,v])=>`${k}(id:${v.join(',')});`).join('')+');out tags;';
+    const ref=lastResults;overpass(q).then(js=>{if(!js||lastResults!==ref)return;const m={};js.elements.forEach(e=>m[e.type+e.id]=e.tags||{});
+      need.forEach(p=>{p.tags=m[p.osm.type+p.osm.id]||{}});if(!$('rsheet').hidden)showResults(title,ref.items,emptyMsg,true)})}
   map.fitBounds(L.latLngBounds(items.slice(0,8).map(p=>p.ll).concat([me])),{paddingTopLeft:[40,80],paddingBottomRight:[40,Math.round(innerHeight*0.5)],maxZoom:16})}
 $('rclose').onclick=()=>{closeSheets();found.clearLayers();lastResults=null};
 
@@ -569,7 +618,8 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
     ${fromList?'<button class="back" id="pBack">← К списку</button>':''}
     <h2 class="pname">${esc(p.name)}</h2>
     <div class="pmeta">${esc([p.kind,fmtDist(d)].filter(Boolean).join(' · '))}</div>
-    ${oh?`<div class="phours">${openBadge(oh)} <span>${ruHours(esc(oh))}</span></div>`:p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':''}
+    ${t.cuisine?`<div class="pline">Кухня: ${esc(cuisineRu(t.cuisine))}</div>`:''}
+    ${oh?(ohStatus(oh)?`<div class="phours">${openBadge(oh)}</div>${weekTable(oh)}`:`<div class="phours"><span>${ruHours(esc(oh))}</span></div>`):p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':(t.amenity||t.shop||t.tourism)?'<div class="note">Часы работы неизвестны, уточните в Google</div>':''}
     ${p.addr?`<div class="pline">${esc(p.addr)}</div>`:''}
     <div class="pacts">
       <button class="btn" id="pRoute">Маршрут</button>
