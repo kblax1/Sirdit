@@ -172,6 +172,15 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sumgrid span{color:var(--muted);font-size:14px}.sumgrid b{font:700 18px var(--num);font-variant-numeric:tabular-nums}
 .sumgrid small{grid-column:2;color:var(--muted);font-size:12px;margin:-2px 0 6px}
 #sumAgain{flex:1}
+#replayBar{position:absolute;z-index:520;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+  padding:10px 12px;display:none;flex-direction:column;gap:8px}
+.replaying #replayBar{display:flex}.replaying .bottom,.replaying .top,.replaying .side,.replaying .locate,.replaying #results{display:none!important}
+.rp1{display:flex;align-items:center;gap:8px}.rp1 b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp1 .sq{width:40px;height:40px}
+#rpSeek{width:100%;accent-color:var(--accent);height:28px}
+.rp2{display:flex;gap:10px;align-items:center}#rpPlay{width:64px;justify-content:center;font-size:18px}.rp2 .seg{flex:1}
+.rp3{display:flex;justify-content:space-between;font:600 15px var(--num);font-variant-numeric:tabular-nums}
+.legend{display:flex;align-items:center;gap:3px}.legend i{width:22px;height:6px;border-radius:3px}.legend small{color:var(--muted);font-size:12px;margin-left:6px}
+.track .row .play{background:var(--accent)!important;color:var(--accent-fg)}
 .empty{color:var(--muted);text-align:center;padding:16px 0}
 #toast{position:absolute;z-index:800;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);transform:translateX(-50%);
   background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;max-width:86%;text-align:center}
@@ -211,6 +220,14 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 
 <button class="card sq on locate" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
+<div class="card" id="replayBar">
+  <div class="rp1"><b id="rpTitle"></b><button class="sq" id="rpClose" aria-label="Закрыть повтор"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Перемотка">
+  <div class="rp2"><button class="btn" id="rpPlay" aria-label="Смотреть">▶</button>
+    <div class="seg" id="rpSpeed"><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="16">16×</button><button data-v="64">64×</button></div></div>
+  <div class="rp3"><span id="rpTime">0:00</span><span id="rpSpd"></span><span id="rpDist"></span></div>
+  <div class="legend" id="rpLegend"></div>
+</div>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="routePanel" hidden>
@@ -234,6 +251,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <section class="sheet" id="settings" hidden>
   <header><h2>Настройки</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
   <div class="body">
+    <button class="btn ghost" id="tripsBtn" style="justify-content:center">Мои поездки</button>
     <div class="group"><div class="label">Тема</div>
       <div class="seg" id="themeSeg"><button data-v="auto">Авто</button><button data-v="light">Светлая</button><button data-v="dark">Тёмная</button></div></div>
     <div class="group"><div class="label">Стиль карты</div><div class="styles" id="styleList"></div>
@@ -275,7 +293,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   <div class="body">
     <div class="pmeta" id="sumName"></div>
     <div class="sumgrid" id="sumGrid"></div>
-    <div class="row"><button class="btn" id="sumAgain">↻ Заново</button><button class="btn ghost" id="sumDone">Готово</button></div>
+    <div class="row"><button class="btn" id="sumAgain">↻ Заново</button><button class="btn ghost" id="sumReplay" hidden>▶ Повтор</button><button class="btn ghost" id="sumDone">Готово</button></div>
     <div class="note">«Заново» строит маршрут к тому же месту от того места, где вы сейчас, и сразу запускает навигацию. Удобно, если не нашли парковку.</div>
   </div>
 </section>
@@ -290,7 +308,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.17 бета';
+const VERSION='0.18 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -364,10 +382,7 @@ function onPos(p){
   $('gps').textContent=S.units==='mi'?'±'+Math.round(acc*3.281)+' фт':'±'+Math.round(acc)+' м';
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(ll);
   updateMe(ll,kmh,p.coords.heading,acc);
-  if(rec&&acc<40){const prev=rec.pts[rec.pts.length-1],d=prev?hav(prev,ll):0;
-    const minStep=S.mode==='car'?15:S.mode==='bike'?6:4;
-    if(!prev||d>minStep){rec.pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);rec.dist+=d;recLine.addLatLng(ll)}
-    if(kmh<200)rec.max=Math.max(rec.max,kmh);LS.set('recDraft',rec)}
+  if(rec&&acc<40)recPoint(ll,kmh);
   if(acc<40){trail.push(ll);if(trail.length>8)trail.shift()}
   if(nav&&acc<40){const st=nav.stat;if(st.prev){const d=hav(st.prev,ll);if(d>3&&d<2000)st.driven+=d}st.prev=ll;if(kmh<250)st.max=Math.max(st.max,kmh)}
   if(nav)navUpdate(ll,kmh,acc);
@@ -414,11 +429,11 @@ function onOrient(e){let a=e.webkitCompassHeading!=null?e.webkitCompassHeading:(
   if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp)rotateTo(-a);else setArrow()}}
 let orientOn=false;function orient(on){if(on===orientOn)return;orientOn=on;const ev='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
   if(on)addEventListener(ev,onOrient);else{removeEventListener(ev,onOrient);compassHead=null}}
-function enterDrive(){if(driving)return;driving=true;document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
+function enterDrive(){if(driving)return;driving=true;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
   $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
   keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
   if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
-function exitDrive(){if(!driving)return;driving=false;document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);
+function exitDrive(){if(!driving)return;driving=false;if(rec&&!nav)stopRec(rec.name);document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);
   shownBear=0;if(canRotate)map.setBearing(0);setArrow();setCompass();curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)}
 $('driveBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…')}enterDrive()};
 $('driveExit').onclick=exitDrive;
@@ -427,26 +442,30 @@ $('compassBtn').onclick=()=>{if(driving){headUp=!headUp;LS.set('headUp',headUp);
   else{shownBear=0;if(canRotate)map.setBearing(0)}setArrow();setCompass()};
 if(!canRotate)LS.set('headUp',headUp);
 
-/* ---------- Запись поездки ---------- */
-let rec=null,recLine=null,timer=null,wake=null;
+/* ---------- Автозапись поездок (в режиме езды и навигации) ---------- */
+let rec=null,wake=null,recSaveT=0;
 async function keepAwake(on){try{if(on&&!wake){wake=await navigator.wakeLock.request('screen');wake.onrelease=()=>wake=null}else if(!on&&wake){wake.release();wake=null}}catch{}}
-document.addEventListener('visibilitychange',()=>{if(rec&&document.visibilityState==='visible')keepAwake(true)});
+document.addEventListener('visibilitychange',()=>{if((rec||driving||nav)&&document.visibilityState==='visible')keepAwake(true)});
 function fmtT(s){s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`}
 function fmtD(m){return (m/1000*U().k).toFixed(2)}
-function tick(){if(!rec){$('time').textContent='0:00';$('dist').textContent='0.00';$('avg').textContent='0.0';return}
-  const s=(Date.now()-rec.start)/1000;$('time').textContent=fmtT(s);$('dist').textContent=fmtD(rec.dist);
-  $('avg').textContent=s>5?(rec.dist/s*3.6*U().k).toFixed(1):'0.0'}
-function startRec(d){rec=d||{start:Date.now(),pts:[],dist:0,max:0,mode:S.mode};
-  recLine=L.polyline(rec.pts,{color:getComputedStyle(document.documentElement).getPropertyValue('--rec').trim(),weight:5}).addTo(map);
-  $('recBtn').classList.add('on');timer=setInterval(tick,1000);tick();keepAwake(true);if(!d)toast('Запись началась. Экран не будет гаснуть.')}
-async function stopRec(){clearInterval(timer);$('recBtn').classList.remove('on');keepAwake(false);
-  if(rec.pts.length>1){const d=new Date(rec.start);
-    await db.put({id:rec.start,name:{car:'Поездка',foot:'Прогулка',bike:'Велопоездка'}[rec.mode]+' '+d.toLocaleDateString('ru-RU')+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),
-      mode:rec.mode,dur:(Date.now()-rec.start)/1000,dist:rec.dist,max:rec.max,pts:rec.pts});toast('Поездка сохранена')}
-  else toast('Слишком короткая, не сохранена');
-  map.removeLayer(recLine);rec=null;LS.set('recDraft',null);tick()}
-$('recBtn').onclick=()=>rec?stopRec():startRec();
-/* запись поездок пока выключена */
+function tick(){}
+const MIN_TRIP={car:{m:500,s:60},bike:{m:300,s:60},foot:{m:200,s:60}};
+function startRec(){if(rec)return;rec={start:Date.now(),pts:[],dist:0,max:0,mode:S.mode,name:''}}
+function recPoint(ll,kmh,head){if(!rec)return;const pts=rec.pts,prev=pts[pts.length-1],t=Math.round((Date.now()-rec.start)/1000);
+  const d=prev?hav(prev,ll):0,minStep={car:15,bike:6,foot:4}[rec.mode];
+  if(!prev||d>minStep||(t-prev[2]>=20&&d>2)){pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6),t,Math.round(kmh)]);if(prev)rec.dist+=d}
+  if(kmh<250)rec.max=Math.max(rec.max,kmh);
+  if(Date.now()-recSaveT>10000){recSaveT=Date.now();LS.set('recDraft',rec)}}          // на случай, если приложение закроется
+async function saveTrip(r,silent){const dur=r.pts.length?r.pts[r.pts.length-1][2]:0,m=MIN_TRIP[r.mode]||MIN_TRIP.car;
+  LS.set('recDraft',null);
+  if(r.pts.length<3||r.dist<m.m||dur<m.s){if(!silent)toast('Поездка слишком короткая, не сохранена');return null}
+  const d=new Date(r.start),kind={car:'Поездка',foot:'Прогулка',bike:'Велопоездка'}[r.mode];
+  const trip={id:r.start,name:r.name||kind+' '+d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+', '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),
+    dest:r.name||'',mode:r.mode,dur,dist:r.dist,max:r.max,pts:r.pts};
+  try{await db.put(trip);if(!silent)toast('Поездка сохранена');return trip}catch{return null}}
+async function stopRec(name){if(!rec)return null;const r=rec;rec=null;if(name)r.name=name;return saveTrip(r)}
+/* поездка, прерванная закрытием приложения, сохраняется при следующем запуске */
+{const d=LS.get('recDraft',null);if(d&&d.pts&&d.pts.length&&Array.isArray(d.pts[0])&&d.pts[0].length>=3)saveTrip(d,true);else LS.set('recDraft',null)}
 
 /* ---------- Листы ---------- */
 let layerPushed=false,ignorePop=false;
@@ -461,22 +480,63 @@ addEventListener('popstate',()=>{if(ignorePop){ignorePop=false;return}layerPushe
   const open=[...document.querySelectorAll('.sheet')].some(x=>!x.hidden)||!$('results').hidden||lastResults;
   if(open)clearSearch()});
 
-/* ---------- Поездки ---------- */
+
+
+/* ---------- Мои поездки и повтор ---------- */
 const shown=L.layerGroup().addTo(map);
-async function renderTracks(){const list=$('trackList');let ts=[];try{ts=(await db.all()).sort((a,b)=>b.id-a.id)}catch{}
-  list.innerHTML='';if(!ts.length){list.innerHTML='<div class="empty">Пока пусто. Нажмите красную кнопку внизу, чтобы записать поездку.</div>';return}
+const MODEIC={car:'Машина',foot:'Пешком',bike:'Велосипед'};
+async function renderTracks(){const list=$('trackList');let ts=[];try{ts=(await db.all()).filter(r=>r.pts&&r.pts.length>1).sort((a,b)=>b.id-a.id)}catch{}
+  list.innerHTML='';if(!ts.length){list.innerHTML='<div class="empty">Пока пусто. Поездки записываются сами, когда вы едете с навигацией или в режиме езды ▲. Короткие не сохраняются.</div>';return}
   ts.forEach(r=>{const el=document.createElement('div');el.className='track';
-    el.innerHTML=`<div class="n"></div><div class="m">${fmtD(r.dist)} ${U().d} · ${fmtT(r.dur)} · средняя ${(r.dist/r.dur*3.6*U().k).toFixed(1)} · макс ${(r.max*U().k).toFixed(1)} ${U().sp}</div>
-    <div class="row"><button data-a="show">Показать</button><button data-a="ren">Переименовать</button><button data-a="gpx">GPX</button><button data-a="del" class="del">Удалить</button></div>`;
+    el.innerHTML=`<div class="n"></div><div class="m">${MODEIC[r.mode]||''} · ${fmtD(r.dist)} ${U().d} · ${fmtT(r.dur)} · средняя ${(r.dist/Math.max(1,r.dur)*3.6*U().k).toFixed(1)} ${U().sp}</div>
+    <div class="row"><button data-a="play" class="play">▶ Повтор</button><button data-a="ren">Переименовать</button><button data-a="del" class="del">Удалить</button></div>`;
     el.querySelector('.n').textContent=r.name;
     el.onclick=async e=>{const a=e.target.dataset.a;if(!a)return;
-      if(a==='show'){shown.clearLayers();const pl=L.polyline(r.pts,{color:'#8a5cf6',weight:5}).addTo(shown);setFollow(false);map.fitBounds(pl.getBounds(),{padding:[50,50]});closeSheets()}
+      if(a==='play')startReplay(r);
       if(a==='ren'){const n=prompt('Название',r.name);if(n){r.name=n;await db.put(r);renderTracks()}}
-      if(a==='gpx'){const x=`<?xml version="1.0"?><gpx version="1.1" creator="Sirdit"><trk><name>${r.name.replace(/[<&]/g,'')}</name><trkseg>${r.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join('')}</trkseg></trk></gpx>`;
-        const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([x],{type:'application/gpx+xml'}));l.download=r.name.replace(/[^\wа-яё\- ]/gi,'_')+'.gpx';l.click()}
-      if(a==='del'){if(e.target.dataset.sure){await db.del(r.id);shown.clearLayers();renderTracks()}else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
+      if(a==='del'){if(e.target.dataset.sure){await db.del(r.id);renderTracks()}else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
     list.appendChild(el)})}
-$('tracksBtn').onclick=()=>{renderTracks();openSheet('tracks')};
+$('tripsBtn').onclick=()=>{renderTracks();openSheet('tracks')};
+
+/* повтор: трек раскрашен по скорости, стрелка едет по нему */
+let rp=null;
+const SPDCOL=['#2f6fe4','#12a150','#e6b800','#f08a24','#e0393e'];
+function spdBin(kmh,mode){const lim={foot:[3,5,7,10],bike:[8,14,20,28],car:[25,45,70,95]}[mode]||[25,45,70,95];let i=0;while(i<4&&kmh>=lim[i])i++;return i}
+function startReplay(r){closeAll();if(nav)return;exitDrive();clearSearch();
+  const pts=r.pts.map((p,i)=>[p[0],p[1],p[2]!=null?p[2]:i*5,p[3]!=null?p[3]:0]);
+  rp={r,pts,t:0,i:0,speed:16,playing:false,last:0,raf:0,layer:L.layerGroup().addTo(map),total:pts[pts.length-1][2]||1,cum:[0]};
+  for(let i=1;i<pts.length;i++)rp.cum.push(rp.cum[i-1]+hav(pts[i-1],pts[i]));
+  // линия по скорости: соседние отрезки одного цвета склеиваются — мало слоёв, легко для телефона
+  let run=[pts[0]],bin=spdBin(pts[0][3],r.mode);
+  for(let i=1;i<pts.length;i++){const b=spdBin(pts[i][3],r.mode);run.push(pts[i]);if(b!==bin||i===pts.length-1){L.polyline(run.map(p=>[p[0],p[1]]),{color:SPDCOL[bin],weight:6,opacity:.9,interactive:false}).addTo(rp.layer);run=[pts[i]];bin=b}}
+  L.circleMarker([pts[0][0],pts[0][1]],{radius:6,color:'#fff',weight:2,fillColor:'#12a150',fillOpacity:1}).addTo(rp.layer);
+  L.circleMarker([pts[pts.length-1][0],pts[pts.length-1][1]],{radius:6,color:'#fff',weight:2,fillColor:'#e0393e',fillOpacity:1}).addTo(rp.layer);
+  rp.mk=L.marker([pts[0][0],pts[0][1]],{icon:L.divIcon({className:'',html:'<div class="me dir" id="rpMe"><i></i><svg class="arrow" viewBox="0 0 24 24"><path d="M12 2.5 19.5 21 12 16.8 4.5 21z"/></svg></div>',iconSize:[38,38],iconAnchor:[19,19]}),interactive:false,zIndexOffset:2000}).addTo(rp.layer);
+  shownBear=0;if(canRotate)map.setBearing(0);setFollow(false);
+  document.body.classList.add('replaying');$('rpTitle').textContent=r.name;
+  $('rpLegend').innerHTML=SPDCOL.map((c,i)=>`<i style="background:${c}"></i>`).join('')+`<small>медленно → быстро</small>`;
+  map.fitBounds(L.latLngBounds(pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,Math.round(innerHeight*0.32)]});
+  rpSpeedSync();rpDraw();setTimeout(()=>{rpPlay(true)},700)}
+function rpAt(t){const p=rp.pts;while(rp.i<p.length-2&&p[rp.i+1][2]<=t)rp.i++;while(rp.i>0&&p[rp.i][2]>t)rp.i--;
+  const a=p[rp.i],b=p[Math.min(rp.i+1,p.length-1)],f=b[2]>a[2]?Math.max(0,Math.min(1,(t-a[2])/(b[2]-a[2]))):0;
+  return{ll:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],kmh:a[3]+(b[3]-a[3])*f,dist:rp.cum[rp.i]+(rp.cum[Math.min(rp.i+1,p.length-1)]-rp.cum[rp.i])*f,head:a!==b?brg(a,b):null}}
+function rpDraw(follow){const s=rpAt(rp.t);rp.mk.setLatLng(s.ll);const el=document.getElementById('rpMe');if(el&&s.head!=null)el.style.transform='rotate('+Math.round(s.head)+'deg)';
+  if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
+  $('rpTime').textContent=fmtT(rp.t)+' / '+fmtT(rp.total);$('rpSpd').textContent=Math.round(s.kmh*U().k)+' '+U().sp;$('rpDist').textContent=fmtD(s.dist)+' '+U().d;
+  if(!rp.seeking)$('rpSeek').value=Math.round(rp.t/rp.total*1000)}
+function rpLoop(ts){if(!rp||!rp.playing)return;const dt=rp.last?Math.min(0.25,(ts-rp.last)/1000):0;rp.last=ts;
+  rp.t=Math.min(rp.total,rp.t+dt*rp.speed);
+  if(ts-(rp.drawn||0)>66){rp.drawn=ts;rpDraw(true)}          // ~15 кадров в секунду хватает и бережёт батарею
+  if(rp.t>=rp.total){rpDraw(true);rpPlay(false);return}rp.raf=requestAnimationFrame(rpLoop)}
+function rpPlay(on){if(!rp)return;if(on&&rp.t>=rp.total){rp.t=0;rp.i=0}rp.playing=on;rp.last=0;$('rpPlay').textContent=on?'❚❚':'▶';$('rpPlay').setAttribute('aria-label',on?'Пауза':'Смотреть');
+  if(on)rp.raf=requestAnimationFrame(rpLoop);else cancelAnimationFrame(rp.raf)}
+function rpSpeedSync(){$('rpSpeed').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v===rp.speed))}
+$('rpPlay').onclick=()=>rpPlay(!rp.playing);
+$('rpSpeed').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.speed=+b.dataset.v;rpSpeedSync()};
+$('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
+$('rpSeek').addEventListener('change',()=>{if(rp)rp.seeking=false});
+function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
+$('rpClose').onclick=endReplay;
 
 /* ---------- Поиск как в Google Maps: подсказки, список, карточка места ---------- */
 const CATS=[
@@ -755,7 +815,7 @@ function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
 $('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
 function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;
   const st=reroute&&nav?nav.stat:{t0:Date.now(),planDur:routeData.dur,planDist:routeData.dist,driven:0,max:0,reroutes:0,prev:null,mode:S.mode,name:routeName};
-  if(reroute)st.reroutes++;
+  if(reroute)st.reroutes++;else if(rec)rec.name=routeName||'';
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo,grace:Date.now()+4000,stat:st};
   document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);
   if(!reroute){speak('Маршрут начат. '+(steps[0]?'Через '+sayDist(steps[0].at)+' '+lc1(steps[0].verbal||stepText(steps[0])):''))}else speak('Маршрут перестроен');
@@ -764,7 +824,7 @@ $('navGo').onclick=()=>{if(!routeData)return;if(!last){toast('Жду сигна�
 function endNav(){nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>finishNav(false);
-function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=Date.now();endNav();
+function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
   lastTrip={dest,name:st.name,mode:st.mode};if(routeLine){map.removeLayer(routeLine);routeLine=null}$('routePanel').hidden=true;
   const dur=(now-st.t0)/1000,avg=dur>5?st.driven/dur*3.6:0,k=U().k,diff=dur-st.planDur;
   $('sumTitle').textContent=arrived?'Вы прибыли':'Поездка завершена';
@@ -777,10 +837,11 @@ function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=D
     row('Максимальная',`${(st.max*k).toFixed(0)} ${U().sp}`,'')+
     row('Перестроений',String(st.reroutes),st.reroutes?'маршрут строился заново':'ни разу не сбились')+
     row(arrived?'Прибыли в':'Остановились в',new Date(now).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),'');
+  $('sumReplay').hidden=true;recP.then(t=>{if(t){lastSaved=t;$('sumReplay').hidden=false}});
   openSheet('tripSum',false)}
 async function redoTrip(){if(!lastTrip)return;closeAll();if(S.mode!==lastTrip.mode)setMode(lastTrip.mode);routeName=lastTrip.name;
   toast('Строю маршрут заново…');const ok=await makeRoute(lastTrip.dest);if(ok){$('toast').hidden=true;startNav(false)}}
-$('sumAgain').onclick=redoTrip;
+$('sumAgain').onclick=redoTrip;let lastSaved=null;$('sumReplay').onclick=()=>{if(lastSaved)startReplay(lastSaved)};
 $('sumDone').onclick=()=>{closeAll();clearRoute()};
 
 function projectOnRoute(ll){const c=nav.c,lo=Math.max(0,nav.idx-3),hi=Math.min(c.length-1,nav.idx+80);
