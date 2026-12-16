@@ -112,6 +112,25 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .track .m{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .track .row button{background:var(--soft);border-radius:8px;padding:6px 10px;font-size:13px}
 .track .row .del{color:var(--rec)}
+.sheet.half{max-height:52%}
+.sheet.half header{padding:2px 0}
+.rrow{display:flex;gap:12px;text-align:left;padding:12px 0;border-bottom:1px solid var(--line);width:100%}
+.rrow:last-child{border-bottom:0}
+.rrow .rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.num,.npin{width:24px;height:24px;border-radius:50%;background:var(--rec);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;flex:none}
+.npin{border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+#rbody{gap:0}
+.rlist button,.rrow{color:var(--fg)}
+.rn b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rt small,.rlist small{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.open{color:#1e9e5a;font-weight:600}.closed{color:var(--rec);font-weight:600}
+.pname{margin:0;font-size:21px;line-height:1.2}
+.pmeta{color:var(--muted)}
+.phours{display:flex;gap:8px;align-items:baseline;font-size:14px}.phours span:last-child{color:var(--muted)}
+.pline{font-size:14px}
+.pacts{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.pacts .btn{flex:none;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
+.back{align-self:flex-start;color:var(--accent);font-weight:600;padding:4px 0}
 .empty{color:var(--muted);text-align:center;padding:16px 0}
 #toast{position:absolute;z-index:800;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);transform:translateX(-50%);
   background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;max-width:86%;text-align:center}
@@ -185,7 +204,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
     <div class="group"><div class="label">Обновление приложения</div>
       <div class="note" id="updInfo">Обновления скачиваются только когда вы нажмёте кнопку.</div>
       <div class="row"><button class="btn ghost" id="updBtn">Проверить обновления</button></div></div>
-    <div class="note">Карты © участники OpenStreetMap, CARTO, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS OSRM. Поиск: Photon, Overpass. Версия <span id="ver"></span></div>
+    <div class="note">Карты © участники OpenStreetMap, CARTO, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS OSRM. Поиск: Photon, Overpass. Оценки — по ссылке в Google Maps. Версия <span id="ver"></span></div>
   </div>
 </section>
 
@@ -196,17 +215,21 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 </section>
 
 <!-- Точка на карте -->
-<section class="sheet" id="place" hidden>
-  <header><h2 id="placeName">Точка</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
-  <div class="body"><div class="note" id="placeCoords"></div>
-    <div class="row"><button class="btn" id="routeHere">Маршрут сюда</button></div></div>
+<section class="sheet half" id="rsheet" hidden>
+  <header><h2 id="rtitle">Результаты</h2><button class="sq" id="rclose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body" id="rbody"></div>
+</section>
+
+<section class="sheet half" id="place" hidden>
+  <header><span></span><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body" id="placeBody"></div>
 </section>
 
 <div id="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-const VERSION='0.4 бета';
+const VERSION='0.5 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -309,7 +332,7 @@ $('recBtn').onclick=()=>rec?stopRec():startRec();
 {const d=LS.get('recDraft',null);if(d&&d.pts)startRec(d)}
 
 /* ---------- Листы ---------- */
-function openSheet(id){closeSheets();$('shade').hidden=false;$(id).hidden=false}
+function openSheet(id,modal=true){closeSheets();$('shade').hidden=!modal;$(id).hidden=false}
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.hidden=true);$('shade').hidden=true}
 $('shade').onclick=closeSheets;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
 
@@ -330,75 +353,141 @@ async function renderTracks(){const list=$('trackList');let ts=[];try{ts=(await 
     list.appendChild(el)})}
 $('tracksBtn').onclick=()=>{renderTracks();openSheet('tracks')};
 
-/* ---------- Поиск (онлайн): рядом с вами, с расстоянием, плюс категории ---------- */
-let searchMarker=null;const found=L.layerGroup().addTo(map);
+/* ---------- Поиск как в Google Maps: подсказки, список, карточка места ---------- */
 const CATS=[
-  {k:'bike',t:'Веломагазин',q:'nwr[shop=bicycle]',w:/вело.*(магаз|ремонт)|bike shop|bicycle/i},
-  {k:'food',t:'Продукты',q:'nwr[shop~"^(supermarket|grocery|convenience|greengrocer)$"]',w:/продукт|магазин|grocer|supermarket|market|food|store|еда/i},
-  {k:'fuel',t:'Заправка',q:'nwr[amenity=fuel]',w:/заправ|бензин|fuel|gas station|^gas$/i},
-  {k:'cafe',t:'Кафе и еда',q:'nwr[amenity~"^(cafe|restaurant|fast_food)$"]',w:/кафе|ресторан|поесть|cafe|coffee|кофе|restaurant|fast food/i},
-  {k:'wc',t:'Туалет',q:'nwr[amenity=toilets]',w:/туалет|toilet|restroom|wc/i},
-  {k:'water',t:'Вода',q:'nwr[amenity=drinking_water]',w:/питьев|вода|water/i},
-  {k:'park',t:'Парковка',q:'nwr[amenity=parking]',w:/парковк|parking/i},
-  {k:'laundry',t:'Прачечная',q:'nwr[shop=laundry]',w:/прачеч|laundr/i},
-  {k:'camp',t:'Кемпинг',q:'nwr[tourism~"^(camp_site|caravan_site)$"]',w:/кемпинг|camp|ночлег/i},
-  {k:'ev',t:'Зарядка',q:'nwr[amenity=charging_station]',w:/зарядк|charging|charger/i}
+  {k:'food',t:'Продукты',q:'nwr[shop~"^(supermarket|grocery|convenience|greengrocer)$"]',p:['shop:supermarket','shop:convenience','shop:grocery'],w:/^(продукт|магазин|grocer|supermarket|market|food|store|еда)/i},
+  {k:'fuel',t:'Заправка',q:'nwr[amenity=fuel]',p:['amenity:fuel'],w:/^(заправ|бензин|fuel|gas)/i},
+  {k:'cafe',t:'Кафе и еда',q:'nwr[amenity~"^(cafe|restaurant|fast_food)$"]',p:['amenity:cafe','amenity:restaurant','amenity:fast_food'],w:/^(кафе|ресторан|поесть|cafe|coffee|кофе|restaurant|fast food)/i},
+  {k:'wc',t:'Туалет',q:'nwr[amenity=toilets]',p:['amenity:toilets'],w:/^(туалет|toilet|restroom|wc)/i},
+  {k:'water',t:'Вода',q:'nwr[amenity=drinking_water]',p:['amenity:drinking_water'],w:/^(питьев|вода|water)/i},
+  {k:'park',t:'Парковка',q:'nwr[amenity=parking]',p:['amenity:parking'],w:/^(парковк|parking)/i},
+  {k:'laundry',t:'Прачечная',q:'nwr[shop=laundry]',p:['shop:laundry'],w:/^(прачеч|laundr)/i},
+  {k:'camp',t:'Кемпинг',q:'nwr[tourism~"^(camp_site|caravan_site)$"]',p:['tourism:camp_site','tourism:caravan_site'],w:/^(кемпинг|camp|ночлег)/i},
+  {k:'pharmacy',t:'Аптека',q:'nwr[amenity=pharmacy]',p:['amenity:pharmacy'],w:/^(аптек|pharmac|drug)/i},
+  {k:'atm',t:'Банкомат',q:'nwr[amenity=atm]',p:['amenity:atm'],w:/^(банкомат|atm|cash)/i},
+  {k:'bike',t:'Веломагазин',q:'nwr[shop=bicycle]',p:['shop:bicycle'],w:/^(веломаг|велоремонт|bike|bicycle)/i},
+  {k:'ev',t:'Зарядка',q:'nwr[amenity=charging_station]',p:['amenity:charging_station'],w:/^(зарядк|charging|charger)/i}
 ];
+const KIND={supermarket:'Супермаркет',convenience:'Магазин у дома',grocery:'Продукты',greengrocer:'Овощи и фрукты',fuel:'Заправка',cafe:'Кафе',restaurant:'Ресторан',
+  fast_food:'Фастфуд',toilets:'Туалет',drinking_water:'Питьевая вода',parking:'Парковка',laundry:'Прачечная',camp_site:'Кемпинг',caravan_site:'Стоянка для кемперов',
+  bicycle:'Веломагазин',charging_station:'Зарядка',pharmacy:'Аптека',hospital:'Больница',clinic:'Клиника',doctors:'Врач',dentist:'Стоматология',bank:'Банк',atm:'Банкомат',
+  hotel:'Отель',motel:'Мотель',post_office:'Почта',library:'Библиотека',park:'Парк',department_store:'Универмаг',hardware:'Хозтовары',doityourself:'Стройматериалы',
+  car_repair:'Автосервис',car_wash:'Автомойка',car_parts:'Автозапчасти',tyres:'Шины',bar:'Бар',pub:'Паб',school:'Школа',place_of_worship:'Храм',city:'Город',town:'Город',
+  village:'Посёлок',hamlet:'Посёлок',house:'Адрес',street:'Улица',residential:'Улица',primary:'Дорога',secondary:'Дорога',clothes:'Одежда',mall:'Торговый центр',
+  variety_store:'Магазин товаров',bakery:'Пекарня',ice_cream:'Мороженое',fitness_centre:'Спортзал',veterinary:'Ветеринар',police:'Полиция',bus_station:'Автовокзал',
+  alcohol:'Алкоголь',beverages:'Напитки',mobile_phone:'Телефоны',electronics:'Электроника',shower:'Душ',marketplace:'Рынок',beach:'Пляж',peak:'Вершина',
+  viewpoint:'Смотровая площадка',attraction:'Достопримечательность',museum:'Музей',picnic_site:'Место для пикника',dump_station:'Слив для кемперов'};
+const kindOf=(v,k)=>KIND[v]||(v&&v!=='yes'?v.replace(/_/g,' '):({shop:'Магазин',amenity:'Место',tourism:'Туризм'}[k]||''));
 function here(){return last?last.ll:[map.getCenter().lat,map.getCenter().lng]}
-function fmtDist(m){const k=U().k;if(S.units==='mi'){const mi=m/1609.34;return mi<0.1?Math.round(m*3.281)+' фт':mi.toFixed(mi<10?1:0)+' ми'}
+function fmtDist(m){if(S.units==='mi'){const mi=m/1609.34;return mi<0.1?Math.round(m*3.281)+' фт':mi.toFixed(mi<10?1:0)+' ми'}
   return m<1000?Math.round(m/10)*10+' м':(m/1000).toFixed(m<10000?1:0)+' км'}
-function showCats(){const box=$('results');box.innerHTML='<div class="chips"></div>';
-  CATS.forEach(c=>{const b=document.createElement('button');b.textContent=c.t;b.onclick=()=>{$('q').value=c.t;catSearch(c)};box.firstChild.appendChild(b)});box.hidden=false}
-$('q').addEventListener('focus',()=>{if(!$('q').value.trim())showCats()});
-$('q').addEventListener('input',()=>{if(!$('q').value.trim())showCats()});
-map.on('click',()=>$('results').hidden=true);
-function listResults(items,emptyMsg){const box=$('results');box.innerHTML='';found.clearLayers();
-  if(!items.length){toast(emptyMsg||'Рядом ничего не нашлось');box.hidden=true;return}
-  const me=here();items.forEach(p=>p.d=hav(me,p.ll));items.sort((a,b)=>a.d-b.d);items=items.slice(0,15);
-  const list=document.createElement('div');list.className='rlist';
-  items.forEach(p=>{const b=document.createElement('button');b.innerHTML='<span class="rn"><span></span><em></em></span><small></small>';
-    b.querySelector('span span').textContent=p.name;b.querySelector('em').textContent=fmtDist(p.d);b.querySelector('small').textContent=p.sub||'';
-    const go=()=>{box.hidden=true;setFollow(false);map.setView(p.ll,Math.max(map.getZoom(),16));showPlace(p.ll,p.name)};b.onclick=go;list.appendChild(b);
-    L.circleMarker(p.ll,{radius:7,color:'#fff',weight:2,fillColor:'#e0393e',fillOpacity:1}).on('click',go).addTo(found)});
-  box.appendChild(list);box.hidden=false;
-  {const b=L.latLngBounds(items.slice(0,6).map(p=>p.ll).concat([me]));setFollow(false);map.fitBounds(b,{padding:[70,70],maxZoom:16})}}
-const PTAGS={food:['shop:supermarket','shop:convenience','shop:grocery'],fuel:['amenity:fuel'],cafe:['amenity:cafe','amenity:restaurant','amenity:fast_food'],
-  wc:['amenity:toilets'],water:['amenity:drinking_water'],park:['amenity:parking'],laundry:['shop:laundry'],camp:['tourism:camp_site','tourism:caravan_site'],
-  bike:['shop:bicycle'],ev:['amenity:charging_station']};
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* Часы работы OSM: «Mo-Fr 08:00-20:00; Sa 09:00-18:00», «24/7». true/false, null — не понять */
+function isOpen(oh){if(!oh)return null;oh=oh.trim();if(oh==='24/7')return true;
+  const D=['Su','Mo','Tu','We','Th','Fr','Sa'],now=new Date(),d=now.getDay(),m=now.getHours()*60+now.getMinutes();let res=null,seen=false;
+  for(const rule of oh.split(';')){const r=rule.trim();if(!r)continue;
+    const mm=r.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)?\s*(.*)$/);if(!mm)return null;
+    let applies=!mm[1];if(mm[1])seen=true;
+    if(mm[1])for(const part of mm[1].split(',')){if(!part)continue;const [a,b]=part.split('-');let i=D.indexOf(a);const ib=b?D.indexOf(b):i;
+      for(let n=0;n<7;n++){if(i===d)applies=true;if(i===ib)break;i=(i+1)%7}}
+    if(!applies)continue;const times=mm[2].trim();
+    if(/^(off|closed)$/i.test(times)){res=false;continue}
+    let open=false;for(const tr of times.split(',')){const t=tr.trim().match(/^(\d\d?):(\d\d)-(\d\d?):(\d\d)$/);if(!t)return null;
+      const s=+t[1]*60+ +t[2],e=+t[3]*60+ +t[4];if(e>s?(m>=s&&m<e):(m>=s||m<e))open=true}
+    res=open}
+  return res===null&&seen?false:res}
+function openBadge(oh){const o=isOpen(oh);return o===true?'<span class="open">Открыто</span>':o===false?'<span class="closed">Закрыто</span>':''}
+
 async function getJSON(url,opt,ms=25000){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 async function overpass(q){for(const ep of['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
-    try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})})}catch{}}return null}
-async function photonCat(c,lat,lon){const tags=PTAGS[c.k].map(t=>'&osm_tag='+encodeURIComponent(t)).join('');
-  const js=await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(c.t==='Продукты'?'market':c.k)}&lat=${lat}&lon=${lon}&limit=20${tags}`,{},15000);
-  return js.features.map(f=>{const p=f.properties;return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],name:p.name||c.t,
-    sub:[p.housenumber?p.housenumber+' '+(p.street||''):p.street,p.city].filter(Boolean).join(', ')}}).filter(p=>hav([lat,lon],p.ll)<40000)}
-async function catSearch(c){$('q').blur();if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
+  try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})})}catch{}}return null}
+function fromOverpass(e,fallback){const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll)return null;
+  const k=['shop','amenity','tourism','leisure'].find(x=>t[x]);
+  return{ll,name:t.name||t.brand||fallback||kindOf(t[k],k),kind:kindOf(t[k],k),addr:[t['addr:housenumber']&&t['addr:street']?t['addr:housenumber']+' '+t['addr:street']:t['addr:street'],t['addr:city']].filter(Boolean).join(', '),
+    tags:t,osm:{type:e.type,id:e.id}}}
+function fromPhoton(f){const p=f.properties;return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],
+  name:p.name||[p.housenumber,p.street].filter(Boolean).join(' ')||'Место',kind:kindOf(p.osm_value,p.osm_key),
+  addr:[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.city||p.county,p.state].filter(Boolean).join(', '),
+  osm:{type:{N:'node',W:'way',R:'relation'}[p.osm_type],id:p.osm_id}}}
+const photon=(q,n,extra='')=>{const [lat,lon]=here();return getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lon}&limit=${n}${extra}`,{},12000).then(js=>js.features.map(fromPhoton))};
+
+/* Подсказки при наборе */
+const sugBox=$('results');let sugT=null,sugN=0;
+function showCats(){sugBox.innerHTML='<div class="chips"></div>';
+  CATS.forEach(c=>{const b=document.createElement('button');b.textContent=c.t;b.onclick=()=>{$('q').value=c.t;catSearch(c)};sugBox.firstChild.appendChild(b)});sugBox.hidden=false}
+function rowHTML(p,i){return `<span class="rn"><b>${esc(p.name)}</b><em>${p.d!=null?fmtDist(p.d):''}</em></span>
+  <small>${esc([p.kind,p.addr].filter(Boolean).join(' · '))}</small>${p.tags?.opening_hours?'<small>'+openBadge(p.tags.opening_hours)+'</small>':''}`}
+$('q').addEventListener('focus',()=>{if(!$('q').value.trim())showCats()});
+$('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);if(!q){showCats();return}if(q.length<2)return;
+  sugT=setTimeout(async()=>{const my=++sugN;const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
+    let places=[];if(navigator.onLine){try{places=await photon(q,7)}catch{}}if(my!==sugN||$('q').value.trim()!==q)return;
+    const me=here();places.forEach(p=>p.d=hav(me,p.ll));
+    sugBox.innerHTML='';const list=document.createElement('div');list.className='rlist';
+    cats.forEach(c=>{const b=document.createElement('button');b.innerHTML=`<span class="rn"><b>${esc(c.t)}</b><em>рядом</em></span><small>Искать все места этого типа</small>`;
+      b.onclick=()=>{$('q').value=c.t;catSearch(c)};list.appendChild(b)});
+    places.forEach(p=>{const b=document.createElement('button');b.innerHTML=rowHTML(p);b.onclick=()=>{sugBox.hidden=true;$('q').blur();openPlace(p,false)};list.appendChild(b)});
+    if(!cats.length&&!places.length){sugBox.hidden=true;return}sugBox.appendChild(list);sugBox.hidden=false},350)});
+map.on('click',()=>{sugBox.hidden=true});
+
+/* Список результатов внизу, точки на карте */
+const found=L.layerGroup().addTo(map);let lastResults=null;
+function showResults(title,items,emptyMsg){sugBox.hidden=true;found.clearLayers();
+  if(!items.length){toast(emptyMsg||'Рядом ничего не нашлось');return}
+  const me=here();items.forEach(p=>p.d=hav(me,p.ll));items.sort((a,b)=>a.d-b.d);items=items.slice(0,20);lastResults={title,items};
+  $('rtitle').textContent=title;const body=$('rbody');body.innerHTML='';
+  items.forEach((p,i)=>{const b=document.createElement('button');b.className='rrow';b.innerHTML=`<span class="num">${i+1}</span><span class="rt">${rowHTML(p)}</span>`;
+    b.onclick=()=>openPlace(p,true);body.appendChild(b);
+    L.marker(p.ll,{icon:L.divIcon({className:'',html:`<div class="npin">${i+1}</div>`,iconSize:[24,24],iconAnchor:[12,12]})}).on('click',()=>openPlace(p,true)).addTo(found)});
+  openSheet('rsheet',false);setFollow(false);
+  map.fitBounds(L.latLngBounds(items.slice(0,8).map(p=>p.ll).concat([me])),{paddingTopLeft:[40,80],paddingBottomRight:[40,Math.round(innerHeight*0.5)],maxZoom:16})}
+$('rclose').onclick=()=>{closeSheets();found.clearLayers();lastResults=null};
+
+async function catSearch(c){$('q').blur();sugBox.hidden=true;if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
   const [lat,lon]=here();toast('Ищу рядом: '+c.t.toLowerCase()+'…',30000);
-  for(const R of[5000,25000]){
-    const js=await overpass(`[out:json][timeout:20];${c.q}(around:${R},${lat},${lon});out center 40;`);
-    if(!js)break;
-    const items=js.elements.map(e=>{const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll)return null;
-      return{ll,name:t.name||t.brand||c.t,sub:[t['addr:street']&&((t['addr:housenumber']||'')+' '+t['addr:street']).trim(),t.opening_hours].filter(Boolean).join(' · ')}}).filter(Boolean);
-    if(items.length>=3||R===25000){$('toast').hidden=true;listResults(items,'В радиусе 25 км ничего не нашлось');return}}
-  try{const items=await photonCat(c,lat,lon);$('toast').hidden=true;listResults(items,'Рядом ничего не нашлось')}   // запасной сервис
-  catch{toast('Сервисы поиска не отвечают. Попробуйте через минуту.')}}
-$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  for(const R of[5000,25000]){const js=await overpass(`[out:json][timeout:20];${c.q}(around:${R},${lat},${lon});out center 60;`);if(!js)break;
+    const items=js.elements.map(e=>fromOverpass(e,null)).filter(Boolean);
+    if(items.length>=3||R===25000){$('toast').hidden=true;showResults(c.t,items,'В радиусе 25 км ничего не нашлось');return}}
+  try{const items=(await photon(c.k,20,c.p.map(t=>'&osm_tag='+encodeURIComponent(t)).join(''))).filter(p=>hav([lat,lon],p.ll)<40000);
+    $('toast').hidden=true;showResults(c.t,items)}catch{toast('Сервисы поиска не отвечают. Попробуйте через минуту.')}}
+$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;clearTimeout(sugT);sugN++;
   const cat=CATS.find(c=>c.w.test(q)||c.t.toLowerCase()===q.toLowerCase());if(cat)return catSearch(cat);
   $('q').blur();if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
-  const [lat,lon]=here();
-  try{const js=await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lon}&limit=12`,{},15000);
-    const items=js.features.map(f=>{const p=f.properties;return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],
-      name:p.name||[p.housenumber,p.street].filter(Boolean).join(' ')||q,sub:[p.housenumber&&p.name?p.housenumber+' '+(p.street||''):p.street,p.city||p.county,p.state].filter(Boolean).join(', ')}});
-    listResults(items,'Ничего не нашлось')}catch{toast('Поиск сейчас недоступен')}};
+  try{showResults(q,await photon(q,15),'Ничего не нашлось')}catch{toast('Поиск сейчас недоступен')}};
 
-/* ---------- Точка и маршрут (онлайн) ---------- */
-let placeLL=null,routeTo=null,routeLine=null;
-function showPlace(ll,name){placeLL=ll;if(searchMarker)map.removeLayer(searchMarker);
-  searchMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="pin"></div>',iconSize:[16,16]})}).addTo(map);
-  $('placeName').textContent=name||'Точка на карте';$('placeCoords').textContent=ll[0].toFixed(5)+', '+ll[1].toFixed(5);openSheet('place')}
-map.on('contextmenu',e=>showPlace([e.latlng.lat,e.latlng.lng]));
-$('routeHere').onclick=()=>{closeSheets();makeRoute(placeLL)};
+/* Карточка места */
+let placeLL=null,routeTo=null,routeLine=null,searchMarker=null,curPlace=null;
+function pinAt(ll){if(searchMarker)map.removeLayer(searchMarker);
+  searchMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="pin"></div>',iconSize:[16,16]}),zIndexOffset:1000}).addTo(map)}
+const DAYS={Mo:'Пн',Tu:'Вт',We:'Ср',Th:'Чт',Fr:'Пт',Sa:'Сб',Su:'Вс',off:'выходной',closed:'закрыто',PH:'праздники'};
+const ruHours=oh=>oh==='24/7'?'Круглосуточно':oh.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|off|closed|PH)\b/g,m=>DAYS[m]).split(';').map(s=>s.trim()).join('<br>');
+function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
+  const phone=t.phone||t['contact:phone'],site=t.website||t['contact:website'],oh=t.opening_hours;
+  const gq=encodeURIComponent(p.name+(p.addr?', '+p.addr:'')),gurl=`https://www.google.com/maps/search/?api=1&query=${gq}`;
+  $('placeBody').innerHTML=`
+    ${fromList?'<button class="back" id="pBack">← К списку</button>':''}
+    <h2 class="pname">${esc(p.name)}</h2>
+    <div class="pmeta">${esc([p.kind,fmtDist(d)].filter(Boolean).join(' · '))}</div>
+    ${oh?`<div class="phours">${openBadge(oh)} <span>${ruHours(esc(oh))}</span></div>`:p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':''}
+    ${p.addr?`<div class="pline">${esc(p.addr)}</div>`:''}
+    <div class="pacts">
+      <button class="btn" id="pRoute">Маршрут</button>
+      ${phone?`<a class="btn ghost" href="tel:${esc(phone.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}
+      ${site?`<a class="btn ghost" href="${esc(site.startsWith('http')?site:'https://'+site)}" target="_blank" rel="noopener">Сайт</a>`:''}
+      <a class="btn ghost" href="${gurl}" target="_blank" rel="noopener">★ Отзывы в Google</a>
+    </div>
+    ${phone?`<div class="pline">${esc(phone)}</div>`:''}
+    <div class="note">${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}</div>`;
+  $('pRoute').onclick=()=>{closeSheets();makeRoute(p.ll)};
+  if(fromList)$('pBack').onclick=()=>{openSheet('rsheet',false)}}
+async function openPlace(p,fromList){curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
+  map.setView(p.ll,Math.max(map.getZoom(),16));map.panBy([0,Math.round(innerHeight*0.2)],{animate:false});
+  renderPlace(p,fromList);openSheet('place',false);
+  if(p.osm&&p.osm.id&&!p.tags&&navigator.onLine){const js=await overpass(`[out:json][timeout:10];${p.osm.type}(${p.osm.id});out tags center;`);
+    const e=js&&js.elements&&js.elements[0];p.tags=e?e.tags||{}:{};if(e&&!p.addr){const q=fromOverpass(e,p.name);if(q)p.addr=q.addr}
+    if(curPlace===p&&!$('place').hidden)renderPlace(p,fromList)}}
+map.on('contextmenu',e=>openPlace({ll:[e.latlng.lat,e.latlng.lng],name:'Точка на карте',kind:'',addr:'',tags:{}},false));
 async function makeRoute(to){routeTo=to;const from=last?last.ll:[map.getCenter().lat,map.getCenter().lng];
   if(!navigator.onLine){toast('Маршрут строится только с интернетом');return}
   if(!last)toast('GPS ещё не поймал вас. Строю от центра карты.');
