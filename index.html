@@ -276,7 +276,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.15 бета';
+const VERSION='0.16 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -354,6 +354,7 @@ function onPos(p){
     const minStep=S.mode==='car'?15:S.mode==='bike'?6:4;
     if(!prev||d>minStep){rec.pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);rec.dist+=d;recLine.addLatLng(ll)}
     if(kmh<200)rec.max=Math.max(rec.max,kmh);LS.set('recDraft',rec)}
+  if(acc<40){trail.push(ll);if(trail.length>8)trail.shift()}
   if(nav)navUpdate(ll,kmh,acc);
   last={ll,t};
 }
@@ -363,6 +364,11 @@ if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
 
 /* ---------- Режим езды: карта по ходу движения, взгляд вперёд, авто-приближение ---------- */
 const canRotate=typeof map.setBearing==='function';
+const trail=[];
+function brg(a,b){const r=Math.PI/180,y=Math.sin((b[1]-a[1])*r)*Math.cos(b[0]*r),x=Math.cos(a[0]*r)*Math.sin(b[0]*r)-Math.sin(a[0]*r)*Math.cos(b[0]*r)*Math.cos((b[1]-a[1])*r);return(Math.atan2(y,x)/r+360)%360}
+/* куда вы едете: по GPS, а если стоите — по последним точкам пути */
+function curHeading(){if(heading!=null&&moving)return heading;const p=trail[trail.length-1];if(!p)return heading;
+  for(let i=trail.length-2;i>=0;i--)if(hav(trail[i],p)>=15)return brg(trail[i],p);return heading}
 let moving=false,driving=false,headUp=LS.get('headUp',true),heading=null,shownBear=0,lastRot=0,compassHead=null;
 const bearing=()=>canRotate?map.getBearing():0;
 function angDiff(a,b){return((a-b+540)%360)-180}
@@ -663,16 +669,17 @@ const VT={1:['depart',''],2:['depart','right'],3:['depart','left'],4:['arrive','
   9:['turn','slight right'],10:['turn','right'],11:['turn','sharp right'],12:['turn','uturn'],13:['turn','uturn'],14:['turn','sharp left'],15:['turn','left'],16:['turn','slight left'],
   17:['on ramp','straight'],18:['on ramp','right'],19:['on ramp','left'],20:['off ramp','right'],21:['off ramp','left'],22:['fork','straight'],23:['fork','right'],24:['fork','left'],
   25:['merge',''],26:['roundabout',''],27:['exit roundabout',''],37:['merge','right'],38:['merge','left']};
-async function routeValhalla(from,to){
+async function routeValhalla(from,to,head){
   const costing={car:'auto',foot:'pedestrian',bike:'bicycle'}[S.mode];
   const co={bicycle:{bicycle_type:'Hybrid',cycling_speed:S.pace,use_roads:0.15,use_hills:S.pace<16?0.2:0.4,avoid_bad_surfaces:0.3},pedestrian:{walking_speed:4.8},auto:{}};
-  const q={locations:[{lat:from[0],lon:from[1]},{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions'};
+  const start={lat:from[0],lon:from[1]};if(head!=null){start.heading=Math.round(head);start.heading_tolerance=S.mode==='car'?45:60}
+  const q={locations:[start,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions'};
   const js=await getJSON('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)),{},25000);
   const leg=js.trip.legs[0],coords=decode6(leg.shape);
   return{coords,dist:js.trip.summary.length*1000,dur:js.trip.summary.time,src:'Valhalla',
     steps:leg.maneuvers.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,
       name:(m.street_names||[])[0]||'',text:(m.instruction||'').replace(/\.$/,''),verbal:(m.verbal_pre_transition_instruction||m.instruction||'').replace(/\.$/,'')}})}}
-async function routeOSRM(from,to){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true`;
+async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
   const js=await getJSON(u,{},20000);const r=js.routes&&js.routes[0];if(!r)throw 0;
   return{coords:r.geometry.coordinates.map(c=>[c[1],c[0]]),dist:r.distance,dur:S.mode==='bike'?r.distance/(S.pace/3.6):r.duration,src:'OSRM',
     steps:r.legs.flatMap(l=>l.steps).map(s=>({ll:[s.maneuver.location[1],s.maneuver.location[0]],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||s.ref||''}))}}
@@ -684,7 +691,8 @@ function fmtMin(s){const m=Math.max(1,Math.round(s/60));return m>59?Math.floor(m
 async function makeRoute(to,opt={}){routeTo=to;const from=last?last.ll:[map.getCenter().lat,map.getCenter().lng];
   if(!navigator.onLine){toast('Маршрут строится только с интернетом');return false}
   if(!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
-  try{try{routeData=await routeValhalla(from,to)}catch{routeData=await routeOSRM(from,to)}
+  const head=S.mode!=='foot'&&(opt.keepNav||moving||driving)?curHeading():null;   // пешком развернуться можно, на машине — нет
+  try{try{routeData=await routeValhalla(from,to,head)}catch{routeData=await routeOSRM(from,to,head)}
     const r={distance:routeData.dist,duration:routeData.dur};
     prepRoute();
     if(routeLine)map.removeLayer(routeLine);
@@ -731,7 +739,7 @@ function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
   $('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги';$('routePanel').hidden=false}
 $('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
 function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;
-  nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo};
+  nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo,grace:Date.now()+4000};
   document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);
   if(!reroute){speak('Маршрут начат. '+(steps[0]?'Через '+sayDist(steps[0].at)+' '+lc1(steps[0].verbal||stepText(steps[0])):''))}else speak('Маршрут перестроен');
   if(last)navUpdate(last.ll,lastKmh,10);else{$('navDist').textContent='';$('navText').textContent='Жду сигнал GPS…'}}
@@ -746,9 +754,11 @@ function projectOnRoute(ll){const c=nav.c,lo=Math.max(0,nav.idx-3),hi=Math.min(c
     const x=a[0]+t*dx,y=a[1]+t*dy,d=Math.hypot(x,y);if(d<best.d)best={d,i,t}}
   return best}
 const ARRIVE_IC='<path d="M6 21V4h11l-2 4 2 4H6"/>';
-function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr=S.mode==='car'?45:30;
-  if(pr.d>thr&&acc<40){nav.off++;if(nav.off>=3&&!nav.rerouting&&navigator.onLine){nav.rerouting=true;$('navText').textContent='Перестраиваю маршрут…';
-      makeRoute(nav.dest,{keepNav:true,quiet:true}).then(ok=>{if(nav){nav.rerouting=false;if(!ok)nav.off=0}});}
+function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={car:40,bike:30,foot:25}[S.mode];
+  if(pr.d>thr&&acc<Math.max(40,pr.d/2)&&Date.now()>(nav.grace||0)){nav.off++;
+    if((nav.off>=2||pr.d>90)&&!nav.rerouting&&navigator.onLine){nav.rerouting=true;$('navText').textContent='Перестраиваю маршрут…';$('navDist').textContent='';
+      makeRoute(nav.dest,{keepNav:true,quiet:true}).then(ok=>{if(!nav)return;nav.rerouting=false;
+        if(!ok){nav.off=0;nav.grace=Date.now()+8000}})}   // не вышло — попробуем снова через 8 секунд
     return}
   nav.off=0;if(pr.i!==nav.idx){nav.idx=pr.i;routeLine.setLatLngs([ll].concat(nav.c.slice(pr.i+1)))}
   const along=nav.cum[pr.i]+(nav.cum[pr.i+1]-nav.cum[pr.i])*pr.t,left=Math.max(0,nav.total-along);
