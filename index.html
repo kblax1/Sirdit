@@ -75,7 +75,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .modes button{height:40px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:14px}
 .modes button.on{background:var(--panel);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .modes svg{width:20px;height:20px}
-.dash{display:none;align-items:baseline;gap:8px}.driving .dash{display:flex}
+.dash{display:none;align-items:baseline;gap:6px;margin-right:64px}.driving .dash{display:flex}
 .dash .unit{margin:0}
 .speed{font:700 50px/.9 var(--num);letter-spacing:-2px;font-variant-numeric:tabular-nums;min-width:2ch}
 .unit{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
@@ -171,10 +171,12 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .empty{color:var(--muted);text-align:center;padding:16px 0}
 #toast{position:absolute;z-index:800;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);transform:translateX(-50%);
   background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;max-width:86%;text-align:center}
-.me{width:22px;height:22px;position:relative}
-.me i{position:absolute;inset:3px;border-radius:50%;background:var(--route);border:3px solid #fff}
-.me b{position:absolute;left:50%;top:-9px;margin-left:-6px;border:6px solid transparent;border-bottom:10px solid var(--route);display:none}
-.me.dir b{display:block}
+.locate{position:absolute;z-index:505;right:max(10px,env(safe-area-inset-right,0px));bottom:calc(var(--bh,150px) + 12px);width:54px;height:54px;border-radius:50%}
+.locate svg{width:26px;height:26px}.locate.on{color:var(--accent)}
+.me{width:38px;height:38px;position:relative}
+.me i{position:absolute;left:9px;top:9px;width:20px;height:20px;border-radius:50%;background:var(--route);border:3px solid #fff;box-shadow:0 0 0 7px color-mix(in srgb,var(--route) 22%,transparent)}
+.me svg.arrow{display:none;position:absolute;inset:0;width:38px;height:38px;fill:#ffc61a;stroke:#5a4200;stroke-width:1.3;stroke-linejoin:round;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.me.dir i{display:none}.me.dir svg.arrow{display:block}
 .pin{width:16px;height:16px;border-radius:50%;background:var(--rec);border:3px solid #fff}
 </style>
 </head>
@@ -198,13 +200,13 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 </div>
 
 <div class="side">
-  <button class="card sq on" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
   <button class="card sq" id="compassBtn" hidden aria-label="Поворот карты"><svg viewBox="0 0 24 24" id="compassNeedle"><path d="M12 3l4 9h-8z" fill="#e0393e" stroke="#e0393e"/><path d="M12 21l-4-9h8z"/></svg></button>
   <button class="card sq" id="driveBtn" aria-label="Режим езды"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></svg></button>
 </div>
 
 
 
+<button class="card sq on locate" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="routePanel" hidden>
@@ -274,7 +276,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.14 бета';
+const VERSION='0.15 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -333,7 +335,7 @@ $('modes').onclick=e=>{const b=e.target.closest('button');if(b)setMode(b.dataset
 function autoZoom(kmh){if(S.mode!=='car')return MODE[S.mode].zoom;return kmh<15?17:kmh<45?16:kmh<80?15:14}
 
 /* ---------- GPS ---------- */
-const meIcon=L.divIcon({className:'',html:'<div class="me" id="meEl"><b></b><i></i></div>',iconSize:[22,22]});
+const meIcon=L.divIcon({className:'',html:'<div class="me" id="meEl"><i></i><svg class="arrow" viewBox="0 0 24 24"><path d="M12 2.5 19.5 21 12 16.8 4.5 21z"/></svg></div>',iconSize:[38,38],iconAnchor:[19,19]});
 const me=L.marker(view.c,{icon:meIcon,interactive:false,keyboard:false});
 let follow=true,last=null,lastKmh=0,lastHead=-1,curZoomBand=null;
 function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v)}
@@ -361,11 +363,11 @@ if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
 
 /* ---------- Режим езды: карта по ходу движения, взгляд вперёд, авто-приближение ---------- */
 const canRotate=typeof map.setBearing==='function';
-let driving=false,headUp=LS.get('headUp',true),heading=null,shownBear=0,lastRot=0,compassHead=null;
+let moving=false,driving=false,headUp=LS.get('headUp',true),heading=null,shownBear=0,lastRot=0,compassHead=null;
 const bearing=()=>canRotate?map.getBearing():0;
 function angDiff(a,b){return((a-b+540)%360)-180}
 function setArrow(){const el=document.getElementById('meEl');if(!el)return;
-  if(heading==null){el.classList.remove('dir');return}el.classList.add('dir');el.style.transform='rotate('+Math.round(heading+bearing())+'deg)'}
+  if(heading==null||!(moving||driving)){el.classList.remove('dir');el.style.transform='';return}el.classList.add('dir');el.style.transform='rotate('+Math.round(heading+bearing())+'deg)'}
 function setCompass(){const b=bearing();$('compassBtn').hidden=!(driving||Math.abs(b)>1);$('compassNeedle').style.transform='rotate('+b+'deg)';
   $('compassBtn').classList.toggle('on',driving&&headUp)}
 function rotateTo(target,force){if(!canRotate)return;const now=Date.now();if(!force&&now-lastRot<250)return;
@@ -380,7 +382,7 @@ function placeMap(ll,kmh,animate){const z=driving?driveZoom(kmh):autoZoom(kmh);
   const c=dest(ll,-bearing(),ahead);
   if(z!==curZoomBand){curZoomBand=z;map.setView(c,z,{animate:false})}else map.setView(c,z,{animate:!!animate,pan:{duration:.8,easeLinearity:1}})}
 function updateMe(ll,kmh,gpsHead,acc){
-  const minV={car:6,bike:4,foot:2.5}[S.mode];
+  const minV={car:6,bike:4,foot:2.5}[S.mode];moving=kmh>=minV;
   if(gpsHead!=null&&!isNaN(gpsHead)&&kmh>=minV&&acc<50)heading=gpsHead;
   else if(S.mode==='foot'&&compassHead!=null)heading=compassHead;           // пешком на месте — по компасу
   if(driving&&headUp&&heading!=null)rotateTo(-heading);
@@ -845,6 +847,9 @@ $('updBtn').onclick=async()=>{if(!reg){toast('Обновления работа�
     if(w.state==='installed')readyUpd();else w.addEventListener('statechange',()=>{if(w.state==='installed')readyUpd()})}
   catch{$('updInfo').textContent='Не удалось проверить. Попробуйте позже.'}};
 
+/* кнопка «Моё место» всегда над нижней панелью */
+{const bottom=document.querySelector('.bottom'),setBH=()=>document.documentElement.style.setProperty('--bh',(innerHeight-bottom.getBoundingClientRect().top)+'px');
+  try{new ResizeObserver(setBH).observe(bottom)}catch{}addEventListener('resize',setBH);setBH()}
 /* ---------- Старт ---------- */
 applyTheme();setMode(S.mode);applyUnits();setVoiceBtn();setCompass();
 </script>
