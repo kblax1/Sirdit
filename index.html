@@ -265,7 +265,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.10 бета';
+const VERSION='0.11 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -440,18 +440,18 @@ $('tracksBtn').onclick=()=>{renderTracks();openSheet('tracks')};
 
 /* ---------- Поиск как в Google Maps: подсказки, список, карточка места ---------- */
 const CATS=[
-  {k:'food',t:'Продукты',q:'nwr[shop~"^(supermarket|grocery|convenience|greengrocer)$"]',p:['shop:supermarket','shop:convenience','shop:grocery'],w:/^(продукт|магазин|grocer|supermarket|market|food|store|еда)/i},
-  {k:'fuel',t:'Заправка',q:'nwr[amenity=fuel]',p:['amenity:fuel'],w:/^(заправ|бензин|fuel|gas)/i},
-  {k:'cafe',t:'Кафе и еда',q:'nwr[amenity~"^(cafe|restaurant|fast_food)$"]',p:['amenity:cafe','amenity:restaurant','amenity:fast_food'],w:/^(кафе|ресторан|поесть|cafe|coffee|кофе|restaurant|fast food)/i},
-  {k:'wc',t:'Туалет',q:'nwr[amenity=toilets]',p:['amenity:toilets'],w:/^(туалет|toilet|restroom|wc)/i},
-  {k:'water',t:'Вода',q:'nwr[amenity=drinking_water]',p:['amenity:drinking_water'],w:/^(питьев|вода|water)/i},
-  {k:'park',t:'Парковка',q:'nwr[amenity=parking]',p:['amenity:parking'],w:/^(парковк|parking)/i},
-  {k:'laundry',t:'Прачечная',q:'nwr[shop=laundry]',p:['shop:laundry'],w:/^(прачеч|laundr)/i},
-  {k:'camp',t:'Кемпинг',q:'nwr[tourism~"^(camp_site|caravan_site)$"]',p:['tourism:camp_site','tourism:caravan_site'],w:/^(кемпинг|camp|ночлег)/i},
-  {k:'pharmacy',t:'Аптека',q:'nwr[amenity=pharmacy]',p:['amenity:pharmacy'],w:/^(аптек|pharmac|drug)/i},
-  {k:'atm',t:'Банкомат',q:'nwr[amenity=atm]',p:['amenity:atm'],w:/^(банкомат|atm|cash)/i},
-  {k:'bike',t:'Веломагазин',q:'nwr[shop=bicycle]',p:['shop:bicycle'],w:/^(веломаг|велоремонт|bike|bicycle)/i},
-  {k:'ev',t:'Зарядка',q:'nwr[amenity=charging_station]',p:['amenity:charging_station'],w:/^(зарядк|charging|charger)/i}
+  {k:'food',n:['supermarket','convenience store'],t:'Продукты',q:'nwr[shop~"^(supermarket|grocery|convenience|greengrocer)$"]',p:['shop:supermarket','shop:convenience','shop:grocery'],w:/^(продукт|магазин|grocer|supermarket|market|food|store|еда)/i},
+  {k:'fuel',n:['fuel','gas station'],t:'Заправка',q:'nwr[amenity=fuel]',p:['amenity:fuel'],w:/^(заправ|бензин|fuel|gas)/i},
+  {k:'cafe',n:['cafe','restaurant','fast food'],t:'Кафе и еда',q:'nwr[amenity~"^(cafe|restaurant|fast_food)$"]',p:['amenity:cafe','amenity:restaurant','amenity:fast_food'],w:/^(кафе|ресторан|поесть|cafe|coffee|кофе|restaurant|fast food)/i},
+  {k:'wc',n:['toilets'],t:'Туалет',q:'nwr[amenity=toilets]',p:['amenity:toilets'],w:/^(туалет|toilet|restroom|wc)/i},
+  {k:'water',n:['drinking water'],t:'Вода',q:'nwr[amenity=drinking_water]',p:['amenity:drinking_water'],w:/^(питьев|вода|water)/i},
+  {k:'park',n:['parking'],t:'Парковка',q:'nwr[amenity=parking]',p:['amenity:parking'],w:/^(парковк|parking)/i},
+  {k:'laundry',n:['laundry'],t:'Прачечная',q:'nwr[shop=laundry]',p:['shop:laundry'],w:/^(прачеч|laundr)/i},
+  {k:'camp',n:['campsite'],t:'Кемпинг',q:'nwr[tourism~"^(camp_site|caravan_site)$"]',p:['tourism:camp_site','tourism:caravan_site'],w:/^(кемпинг|camp|ночлег)/i},
+  {k:'pharmacy',n:['pharmacy'],t:'Аптека',q:'nwr[amenity=pharmacy]',p:['amenity:pharmacy'],w:/^(аптек|pharmac|drug)/i},
+  {k:'atm',n:['atm'],t:'Банкомат',q:'nwr[amenity=atm]',p:['amenity:atm'],w:/^(банкомат|atm|cash)/i},
+  {k:'bike',n:['bicycle shop'],t:'Веломагазин',q:'nwr[shop=bicycle]',p:['shop:bicycle'],w:/^(веломаг|велоремонт|bike|bicycle)/i},
+  {k:'ev',n:['charging station'],t:'Зарядка',q:'nwr[amenity=charging_station]',p:['amenity:charging_station'],w:/^(зарядк|charging|charger)/i}
 ];
 const KIND={supermarket:'Супермаркет',convenience:'Магазин у дома',grocery:'Продукты',greengrocer:'Овощи и фрукты',fuel:'Заправка',cafe:'Кафе',restaurant:'Ресторан',
   fast_food:'Фастфуд',toilets:'Туалет',drinking_water:'Питьевая вода',parking:'Парковка',laundry:'Прачечная',camp_site:'Кемпинг',caravan_site:'Стоянка для кемперов',
@@ -486,8 +486,15 @@ function openBadge(oh){const o=isOpen(oh);return o===true?'<span class="open">О
 
 async function getJSON(url,opt,ms=25000){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
-async function overpass(q){for(const ep of['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
-  try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})})}catch{}}return null}
+const OP_EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+let opBusy=0,opPrio=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function overpassRaw(q,ms){for(let round=0;round<2;round++){for(const ep of OP_EPS){
+    try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})},ms)}catch{}}
+  if(round===0)await sleep(2500)}return null}
+/* фон (тропы, дорожки) — по одному и только когда пользователь ничего не ищет */
+async function overpassBg(q){while(opPrio||opBusy)await sleep(400);opBusy++;try{return await overpassRaw(q,45000)}finally{opBusy--}}
+/* поиск пользователя — сразу, фоновые запросы ждут */
+async function overpass(q){opPrio++;try{return await overpassRaw(q,25000)}finally{opPrio--}}
 function fromOverpass(e,fallback){const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll)return null;
   const k=['shop','amenity','tourism','leisure'].find(x=>t[x]);
   return{ll,name:t.name||t.brand||fallback||kindOf(t[k],k),kind:kindOf(t[k],k),addr:[t['addr:housenumber']&&t['addr:street']?t['addr:housenumber']+' '+t['addr:street']:t['addr:street'],t['addr:city']].filter(Boolean).join(', '),
@@ -534,8 +541,16 @@ async function catSearch(c){$('q').blur();sugBox.hidden=true;if(!navigator.onLin
   for(const R of[5000,25000]){const js=await overpass(`[out:json][timeout:20];${c.q}(around:${R},${lat},${lon});out center 60;`);if(!js)break;
     const items=js.elements.map(e=>fromOverpass(e,null)).filter(Boolean);
     if(items.length>=3||R===25000){$('toast').hidden=true;showResults(c.t,items,'В радиусе 25 км ничего не нашлось');return}}
-  try{const items=(await photon(c.k,20,c.p.map(t=>'&osm_tag='+encodeURIComponent(t)).join(''))).filter(p=>hav([lat,lon],p.ll)<40000);
-    $('toast').hidden=true;showResults(c.t,items)}catch{toast('Сервисы поиска не отвечают. Попробуйте через минуту.')}}
+  // Overpass не ответил — ищем через Nominatim в рамке вокруг вас
+  try{const d=0.3,box=[lon-d,lat+d,lon+d,lat-d].join(','),seen=new Set(),items=[];
+    for(const term of c.n){const js=await getJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&viewbox=${box}&addressdetails=1&extratags=1&q=${encodeURIComponent(term)}`,{},15000);
+      js.forEach(r=>{const id=r.osm_type+r.osm_id;if(seen.has(id))return;seen.add(id);const a=r.address||{};
+        items.push({ll:[+r.lat,+r.lon],name:r.name||kindOf(r.type,r.category)||c.t,kind:kindOf(r.type,r.category),
+          addr:[a.house_number&&a.road?a.house_number+' '+a.road:a.road,a.city||a.town||a.village].filter(Boolean).join(', '),
+          tags:r.extratags||undefined,osm:{type:r.osm_type,id:r.osm_id}})})}
+    if(items.length){$('toast').hidden=true;showResults(c.t,items);return}}catch{}
+  try{const items=(await photon(c.n[0],20,c.p.map(t=>'&osm_tag='+encodeURIComponent(t)).join(''))).filter(p=>hav([lat,lon],p.ll)<40000);
+    $('toast').hidden=true;showResults(c.t,items,'Рядом ничего не нашлось. Попробуйте ещё раз через минуту.')}catch{toast('Сервисы поиска не отвечают. Попробуйте через минуту.')}}
 $('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;clearTimeout(sugT);sugN++;
   const cat=CATS.find(c=>c.w.test(q)||c.t.toLowerCase()===q.toLowerCase());if(cat)return catSearch(cat);
   $('q').blur();if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
@@ -702,7 +717,7 @@ async function loadCell(key,force){if(ovCells.has(key)&&!force)return true;if(ov
   const [x,y]=key.split('/').map(Number),bb=cellBox(x,y).map(v=>v.toFixed(5)).join(',');
   const q=`[out:json][timeout:40];(way["highway"~"^(cycleway|path|footway|track|bridleway|steps)$"](${bb});way["cycleway"~"lane|track|shared_lane"](${bb});
     way["cycleway:left"~"lane|track"](${bb});way["cycleway:right"~"lane|track"](${bb});way["cycleway:both"~"lane|track"](${bb});way["bicycle"="designated"](${bb}););out tags geom;`;
-  const js=await overpass(q);ovLoading.delete(key);if(!js)return false;
+  const js=await overpassBg(q);ovLoading.delete(key);if(!js)return false;
   const d={};js.elements.forEach(w=>{if(!w.geometry)return;const k=classify(w.tags||{});if(!k)return;
     (d[k]=d[k]||[]).push(w.geometry.map(p=>[Math.round(p.lat*1e5)/1e5,Math.round(p.lon*1e5)/1e5]))});
   ovCells.set(key,d);await kv.put('ways',{id:key,d,t:Date.now()});return true}
