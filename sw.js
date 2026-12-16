@@ -1,0 +1,59 @@
+// Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
+const VERSION = 'sirdit-app-1.0';
+const TILES = 'sirdit-tiles';
+const SHELL = [
+  './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'
+];
+const TILE_HOSTS = /basemaps\.cartocdn\.com|tile-cyclosm\.openstreetmap\.fr|tile\.opentopomap\.org/;
+
+self.addEventListener('install', e => {
+  // Без skipWaiting: новая версия ждёт, пока пользователь сам нажмёт «Установить обновление».
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k.startsWith('sirdit-app-') && k !== VERSION).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
+
+// Один ключ для a./b./c. поддоменов, чтобы плитка не скачивалась трижды.
+const tileKey = url => url.replace(/\/\/[abcd]\./, '//');
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = req.url;
+
+  if (TILE_HOSTS.test(url)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(TILES);
+      const key = tileKey(url);
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+        if (res.ok) cache.put(key, res.clone());   // каждая просмотренная плитка остаётся на телефоне
+        return res;
+      } catch {
+        try { return await fetch(req); } catch { return new Response('', { status: 504 }); }
+      }
+    })());
+    return;
+  }
+
+  const appFile = SHELL.some(s => s.startsWith('http') && url === s) || new URL(url).origin === self.location.origin;
+  if (appFile) {
+    e.respondWith((async () => {
+      const cache = await caches.open(VERSION);
+      const hit = await cache.match(req, { ignoreSearch: true }) ||
+                  (req.mode === 'navigate' ? await cache.match('index.html') : null);
+      return hit || fetch(req);
+    })());
+  }
+  // Поиск и маршруты идут напрямую в сеть.
+});

@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#ffffff" id="themeColor">
+<title>Sirdit</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Лёгкий интерфейс: карта на весь экран, поиск сверху, панель скорости снизу, листы выезжают снизу.
+   Без веб-шрифтов (системный Roboto), без теней-размытий и тяжёлых анимаций. */
+:root{
+  --bg:#ffffff; --panel:#ffffff; --soft:#f1f4f6; --fg:#18222c; --muted:#677482; --line:#dfe4e9;
+  --accent:#0b7a62; --accent-fg:#ffffff; --rec:#e0393e; --route:#2f6fe4;
+  --font:system-ui,-apple-system,"Roboto","Segoe UI",sans-serif;
+  --num:"Roboto Mono",ui-monospace,"DejaVu Sans Mono",monospace;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#0e1318; --panel:#161d24; --soft:#1f2830; --fg:#e7ecf1; --muted:#8b97a4; --line:#27323c;
+  --accent:#35c59b; --accent-fg:#06231a; --rec:#ff5a5f; --route:#5c95ff;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font:15px/1.35 var(--font)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+#map{position:absolute;inset:0;background:var(--soft)}
+.leaflet-container{background:var(--soft);font:inherit}
+.leaflet-control-attribution{font-size:9px;background:color-mix(in srgb,var(--panel) 80%,transparent)!important;color:var(--muted)}
+.leaflet-control-attribution a{color:var(--muted)}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--fg)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+
+/* Верх: поиск */
+.top{position:absolute;z-index:500;top:calc(env(safe-area-inset-top,0px) + 10px);
+  left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));display:flex;gap:8px}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 12px;height:48px}
+.search input{flex:1;min-width:0;border:0;background:none;outline:none;height:100%}
+.search input::placeholder{color:var(--muted)}
+.sq{width:48px;height:48px;display:grid;place-items:center;flex:none}
+#results{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 64px);
+  left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));overflow:hidden}
+#results button{display:block;width:100%;text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+#results button:last-child{border-bottom:0}
+#results small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Правые кнопки */
+.side{position:absolute;z-index:500;right:max(10px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 70px);
+  display:flex;flex-direction:column;gap:8px}
+.side .sq.on{color:var(--accent)}
+
+/* Маршрут-чип */
+#routeChip{position:absolute;z-index:500;left:max(10px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 70px);
+  display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;font-variant-numeric:tabular-nums}
+#routeChip b{color:var(--route)}
+
+/* Низ */
+.bottom{position:absolute;z-index:500;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
+  bottom:calc(env(safe-area-inset-bottom,0px) + 10px);padding:10px;display:flex;flex-direction:column;gap:10px}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);background:var(--soft);border-radius:12px;padding:3px}
+.modes button{height:40px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--muted);font-size:14px}
+.modes button.on{background:var(--panel);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.modes svg{width:20px;height:20px}
+.dash{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.speed{font:700 50px/.9 var(--num);letter-spacing:-2px;font-variant-numeric:tabular-nums;min-width:2ch}
+.unit{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;min-width:0}
+.stats b{font:600 16px var(--num);font-variant-numeric:tabular-nums;display:block}
+.stats span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+#recBtn{width:60px;height:60px;border-radius:50%;border:3px solid var(--rec);display:grid;place-items:center}
+#recBtn i{width:24px;height:24px;border-radius:50%;background:var(--rec)}
+#recBtn.on i{border-radius:4px;width:20px;height:20px}
+#recBtn.on{background:color-mix(in srgb,var(--rec) 14%,transparent)}
+
+/* Листы */
+.sheet{position:absolute;z-index:700;left:0;right:0;bottom:0;max-height:82%;background:var(--panel);border-top:1px solid var(--line);
+  border-radius:18px 18px 0 0;display:flex;flex-direction:column;
+  padding:6px max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px,env(safe-area-inset-left,0px))}
+.sheet header{display:flex;align-items:center;justify-content:space-between;padding:8px 0}
+.sheet h2{margin:0;font-size:18px}
+.sheet .body{overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
+.shade{position:absolute;inset:0;z-index:690;background:rgba(0,0,0,.35)}
+.group{display:flex;flex-direction:column;gap:8px}
+.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px;gap:2px}
+.seg button{flex:1;height:38px;border-radius:8px;color:var(--muted);font-size:14px}
+.seg button.on{background:var(--panel);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.styles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.styles button{border:2px solid var(--line);border-radius:12px;padding:10px;text-align:left}
+.styles button.on{border-color:var(--accent)}
+.styles small{display:block;color:var(--muted);font-size:12px}
+.btn{height:44px;border-radius:12px;background:var(--accent);color:var(--accent-fg);font-weight:600;padding:0 16px}
+.btn.ghost{background:var(--soft);color:var(--fg)}
+.btn.danger{background:none;color:var(--rec);border:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note{font-size:13px;color:var(--muted)}
+.bar{height:6px;background:var(--soft);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.track{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.track .m{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.track .row button{background:var(--soft);border-radius:8px;padding:6px 10px;font-size:13px}
+.track .row .del{color:var(--rec)}
+.empty{color:var(--muted);text-align:center;padding:16px 0}
+#toast{position:absolute;z-index:800;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);transform:translateX(-50%);
+  background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;max-width:86%;text-align:center}
+.me{width:22px;height:22px;position:relative}
+.me i{position:absolute;inset:3px;border-radius:50%;background:var(--route);border:3px solid #fff}
+.me b{position:absolute;left:50%;top:-9px;margin-left:-6px;border:6px solid transparent;border-bottom:10px solid var(--route);display:none}
+.me.dir b{display:block}
+.pin{width:16px;height:16px;border-radius:50%;background:var(--rec);border:3px solid #fff}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="top">
+  <form class="card search" id="searchForm" autocomplete="off">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+    <input id="q" type="search" placeholder="Поиск места или адреса" enterkeyhint="search">
+  </form>
+  <button class="card sq" id="menuBtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</div>
+<div class="card" id="results" hidden></div>
+
+<div class="side">
+  <button class="card sq on" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
+  <button class="card sq" id="tracksBtn" aria-label="Мои поездки"><svg viewBox="0 0 24 24"><path d="M6 19c-2 0-3-1.5-3-3s1-3 3-3h12c2 0 3-1.5 3-3s-1-3-3-3H9"/><circle cx="6" cy="19" r="0.5"/><circle cx="7" cy="7" r="2"/></svg></button>
+</div>
+
+<div class="card" id="routeChip" hidden>
+  <span><b id="routeInfo">—</b></span>
+  <button class="sq" style="width:36px;height:36px" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
+<div class="card bottom">
+  <div class="modes" id="modes">
+    <button data-mode="car"><svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M5 16h14M3 11h18"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/></svg>Машина</button>
+    <button data-mode="foot"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 3-6 3 2v4M8 11l3-4 3 1 2 4M12 15l-1-5"/></svg>Пешком</button>
+    <button data-mode="bike"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5L15 9M8 6h3"/></svg>Велосипед</button>
+  </div>
+  <div class="dash">
+    <div><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div></div>
+    <div class="stats">
+      <div><b id="dist">0.00</b><span id="distUnit">км</span></div>
+      <div><b id="time">0:00</b><span>время</span></div>
+      <div><b id="avg">0.0</b><span>средняя</span></div>
+      <div><b id="gps">—</b><span>точность GPS</span></div>
+    </div>
+    <button id="recBtn" aria-label="Записать поездку"><i></i></button>
+  </div>
+</div>
+
+<div class="shade" id="shade" hidden></div>
+
+<!-- Настройки -->
+<section class="sheet" id="settings" hidden>
+  <header><h2>Настройки</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body">
+    <div class="group"><div class="label">Тема</div>
+      <div class="seg" id="themeSeg"><button data-v="auto">Авто</button><button data-v="light">Светлая</button><button data-v="dark">Тёмная</button></div></div>
+    <div class="group"><div class="label">Стиль карты</div><div class="styles" id="styleList"></div>
+      <div class="note">«По режиму» сам выбирает карту для машины, пешком или велосипеда и тёмную карту в тёмной теме.</div></div>
+    <div class="group"><div class="label">Единицы</div>
+      <div class="seg" id="unitSeg"><button data-v="km">км, км/ч</button><button data-v="mi">мили, mph</button></div></div>
+    <div class="group"><div class="label">Офлайн-карты</div>
+      <div class="note" id="offlineInfo">Скачайте район, который сейчас на экране, чтобы он открывался без интернета.</div>
+      <div class="row"><span class="note">Детализация до:</span>
+        <div class="seg" id="zoomSeg" style="flex:1"><button data-v="14">Обзор</button><button data-v="15">Город</button><button data-v="16">Улицы</button></div></div>
+      <div class="bar" id="dlBar" hidden><i></i></div>
+      <div class="row"><button class="btn" id="dlBtn">Скачать этот район</button><button class="btn danger" id="clearTiles">Удалить карты</button></div>
+      <div class="note" id="storageInfo"></div>
+    </div>
+    <div class="group"><div class="label">Обновление приложения</div>
+      <div class="note" id="updInfo">Обновления скачиваются только когда вы нажмёте кнопку.</div>
+      <div class="row"><button class="btn ghost" id="updBtn">Проверить обновления</button></div></div>
+    <div class="note">Карты © участники OpenStreetMap, CARTO, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS OSRM. Поиск: Nominatim. Версия <span id="ver"></span></div>
+  </div>
+</section>
+
+<!-- Поездки -->
+<section class="sheet" id="tracks" hidden>
+  <header><h2>Мои поездки</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body" id="trackList"></div>
+</section>
+
+<!-- Точка на карте -->
+<section class="sheet" id="place" hidden>
+  <header><h2 id="placeName">Точка</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body"><div class="note" id="placeCoords"></div>
+    <div class="row"><button class="btn" id="routeHere">Маршрут сюда</button></div></div>
+</section>
+
+<div id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const VERSION='1.0';
+const $=id=>document.getElementById(id);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
+$('ver').textContent=VERSION;
+
+if(!window.L){document.body.innerHTML='<div style="padding:24px">Нужен интернет для первого запуска. Подключитесь и откройте приложение снова.</div>';throw 0}
+
+/* ---------- Маленькая база для поездок (IndexedDB) ---------- */
+const db={_p:null,open(){return this._p||(this._p=new Promise((ok,no)=>{const r=indexedDB.open('sirdit',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('tracks',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}))},
+  async tx(mode,fn){const d=await this.open();return new Promise((ok,no)=>{const t=d.transaction('tracks',mode);const s=t.objectStore('tracks');const r=fn(s);
+    t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>no(t.error)})},
+  all(){return this.tx('readonly',s=>s.getAll())},put(v){return this.tx('readwrite',s=>s.put(v))},del(id){return this.tx('readwrite',s=>s.delete(id))}};
+
+/* ---------- Настройки ---------- */
+const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15},LS.get('settings',{}));
+const save=()=>LS.set('settings',S);
+
+/* ---------- Карта ---------- */
+const STYLES={
+  auto:{t:'По режиму',d:'Подбирает сама'},
+  light:{t:'Светлая',d:'CARTO Voyager',url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap © CARTO'},
+  dark:{t:'Тёмная',d:'CARTO Dark',url:'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap © CARTO'},
+  bike:{t:'Вело',d:'CyclOSM, велодорожки',url:'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap, CyclOSM'},
+  topo:{t:'Рельеф',d:'OpenTopoMap, тропы',url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',max:17,att:'© OpenStreetMap, OpenTopoMap'}
+};
+const view=LS.get('view',{c:[44.2999,-120.8345],z:13});
+const map=L.map('map',{zoomControl:false,preferCanvas:true,fadeAnimation:false,markerZoomAnimation:false,attributionControl:true}).setView(view.c,view.z);
+map.attributionControl.setPrefix('');
+let tiles=null,curStyle=null;
+function isDark(){return S.theme==='dark'||(S.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function styleKey(){if(S.style!=='auto')return S.style;if(isDark())return 'dark';return {car:'light',foot:'topo',bike:'bike'}[S.mode]}
+function applyStyle(){const k=styleKey();if(k===curStyle)return;curStyle=k;const s=STYLES[k];
+  if(tiles)map.removeLayer(tiles);
+  tiles=L.tileLayer(s.url,{maxZoom:s.max,maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
+  tiles.bringToBack()}
+function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';
+  $('themeColor').content=d?'#0e1318':'#ffffff';applyStyle()}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyTheme);
+map.on('moveend',()=>LS.set('view',{c:[+map.getCenter().lat.toFixed(5),+map.getCenter().lng.toFixed(5)],z:map.getZoom()}));
+
+/* ---------- Единицы ---------- */
+const U=()=>S.units==='mi'?{k:0.621371,sp:'mph',d:'мили'}:{k:1,sp:'км/ч',d:'км'};
+function applyUnits(){$('spdUnit').textContent=U().sp;$('distUnit').textContent=U().d;tick()}
+
+/* ---------- Режимы ---------- */
+const MODE={car:{zoom:16,router:'routed-car'},foot:{zoom:17,router:'routed-foot'},bike:{zoom:16,router:'routed-bike'}};
+function setMode(m){S.mode=m;save();document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+  applyStyle();if(follow&&last)map.setView(last.ll,autoZoom(lastKmh));if(routeTo)makeRoute(routeTo)}
+$('modes').onclick=e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.mode)};
+function autoZoom(kmh){if(S.mode!=='car')return MODE[S.mode].zoom;return kmh<15?17:kmh<45?16:kmh<80?15:14}
+
+/* ---------- GPS ---------- */
+const meIcon=L.divIcon({className:'',html:'<div class="me" id="meEl"><b></b><i></i></div>',iconSize:[22,22]});
+const me=L.marker(view.c,{icon:meIcon,interactive:false,keyboard:false});
+let follow=true,last=null,lastKmh=0,lastHead=-1,curZoomBand=null;
+function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v)}
+$('followBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…');return}setFollow(true);map.setView(last.ll,autoZoom(lastKmh))};
+map.on('dragstart',()=>setFollow(false));
+function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function onPos(p){
+  const ll=[p.coords.latitude,p.coords.longitude],acc=p.coords.accuracy,t=p.timestamp;
+  let v=p.coords.speed;if((v==null||isNaN(v))&&last){const dt=(t-last.t)/1000;v=dt>0?hav(last.ll,ll)/dt:0}
+  const kmh=Math.max(0,(v||0)*3.6);lastKmh=kmh;
+  const shown=kmh*U().k;$('spd').textContent=shown<1?'0':shown.toFixed(shown<10?1:0);
+  $('gps').textContent='±'+Math.round(acc)+' м';
+  if(!map.hasLayer(me))me.addTo(map);me.setLatLng(ll);
+  const h=p.coords.heading,el=document.getElementById('meEl');
+  if(el&&h!=null&&!isNaN(h)&&kmh>3){if(Math.abs(h-lastHead)>6){el.style.transform='rotate('+h+'deg)';lastHead=h}el.classList.add('dir')}else if(el)el.classList.remove('dir');
+  if(follow){const z=autoZoom(kmh);if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false})}
+  if(rec&&acc<40){const prev=rec.pts[rec.pts.length-1],d=prev?hav(prev,ll):0;
+    const minStep=S.mode==='car'?15:S.mode==='bike'?6:4;
+    if(!prev||d>minStep){rec.pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);rec.dist+=d;recLine.addLatLng(ll)}
+    if(kmh<200)rec.max=Math.max(rec.max,kmh);LS.set('recDraft',rec)}
+  last={ll,t};
+}
+if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
+  $('gps').textContent='нет';toast(e.code===1?'Нет доступа к местоположению. Разрешите его в настройках Chrome.':'GPS пока не ловит',3500)},
+  {enableHighAccuracy:true,maximumAge:2000,timeout:30000})}
+
+/* ---------- Запись поездки ---------- */
+let rec=null,recLine=null,timer=null,wake=null;
+async function keepAwake(on){try{if(on&&!wake){wake=await navigator.wakeLock.request('screen');wake.onrelease=()=>wake=null}else if(!on&&wake){wake.release();wake=null}}catch{}}
+document.addEventListener('visibilitychange',()=>{if(rec&&document.visibilityState==='visible')keepAwake(true)});
+function fmtT(s){s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`}
+function fmtD(m){return (m/1000*U().k).toFixed(2)}
+function tick(){if(!rec){$('time').textContent='0:00';$('dist').textContent='0.00';$('avg').textContent='0.0';return}
+  const s=(Date.now()-rec.start)/1000;$('time').textContent=fmtT(s);$('dist').textContent=fmtD(rec.dist);
+  $('avg').textContent=s>5?(rec.dist/s*3.6*U().k).toFixed(1):'0.0'}
+function startRec(d){rec=d||{start:Date.now(),pts:[],dist:0,max:0,mode:S.mode};
+  recLine=L.polyline(rec.pts,{color:getComputedStyle(document.documentElement).getPropertyValue('--rec').trim(),weight:5}).addTo(map);
+  $('recBtn').classList.add('on');timer=setInterval(tick,1000);tick();keepAwake(true);if(!d)toast('Запись началась. Экран не будет гаснуть.')}
+async function stopRec(){clearInterval(timer);$('recBtn').classList.remove('on');keepAwake(false);
+  if(rec.pts.length>1){const d=new Date(rec.start);
+    await db.put({id:rec.start,name:{car:'Поездка',foot:'Прогулка',bike:'Велопоездка'}[rec.mode]+' '+d.toLocaleDateString('ru-RU')+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),
+      mode:rec.mode,dur:(Date.now()-rec.start)/1000,dist:rec.dist,max:rec.max,pts:rec.pts});toast('Поездка сохранена')}
+  else toast('Слишком короткая, не сохранена');
+  map.removeLayer(recLine);rec=null;LS.set('recDraft',null);tick()}
+$('recBtn').onclick=()=>rec?stopRec():startRec();
+{const d=LS.get('recDraft',null);if(d&&d.pts)startRec(d)}
+
+/* ---------- Листы ---------- */
+function openSheet(id){closeSheets();$('shade').hidden=false;$(id).hidden=false}
+function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.hidden=true);$('shade').hidden=true}
+$('shade').onclick=closeSheets;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
+
+/* ---------- Поездки ---------- */
+const shown=L.layerGroup().addTo(map);
+async function renderTracks(){const list=$('trackList');let ts=[];try{ts=(await db.all()).sort((a,b)=>b.id-a.id)}catch{}
+  list.innerHTML='';if(!ts.length){list.innerHTML='<div class="empty">Пока пусто. Нажмите красную кнопку внизу, чтобы записать поездку.</div>';return}
+  ts.forEach(r=>{const el=document.createElement('div');el.className='track';
+    el.innerHTML=`<div class="n"></div><div class="m">${fmtD(r.dist)} ${U().d} · ${fmtT(r.dur)} · средняя ${(r.dist/r.dur*3.6*U().k).toFixed(1)} · макс ${(r.max*U().k).toFixed(1)} ${U().sp}</div>
+    <div class="row"><button data-a="show">Показать</button><button data-a="ren">Переименовать</button><button data-a="gpx">GPX</button><button data-a="del" class="del">Удалить</button></div>`;
+    el.querySelector('.n').textContent=r.name;
+    el.onclick=async e=>{const a=e.target.dataset.a;if(!a)return;
+      if(a==='show'){shown.clearLayers();const pl=L.polyline(r.pts,{color:'#8a5cf6',weight:5}).addTo(shown);setFollow(false);map.fitBounds(pl.getBounds(),{padding:[50,50]});closeSheets()}
+      if(a==='ren'){const n=prompt('Название',r.name);if(n){r.name=n;await db.put(r);renderTracks()}}
+      if(a==='gpx'){const x=`<?xml version="1.0"?><gpx version="1.1" creator="Sirdit"><trk><name>${r.name.replace(/[<&]/g,'')}</name><trkseg>${r.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join('')}</trkseg></trk></gpx>`;
+        const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([x],{type:'application/gpx+xml'}));l.download=r.name.replace(/[^\wа-яё\- ]/gi,'_')+'.gpx';l.click()}
+      if(a==='del'){if(e.target.dataset.sure){await db.del(r.id);shown.clearLayers();renderTracks()}else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
+    list.appendChild(el)})}
+$('tracksBtn').onclick=()=>{renderTracks();openSheet('tracks')};
+
+/* ---------- Поиск (онлайн) ---------- */
+let searchMarker=null;
+$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').blur();
+  if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
+  const c=map.getCenter(),box=[c.lng-1.5,c.lat+1,c.lng+1.5,c.lat-1].join(',');
+  try{const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ru,en&viewbox=${box}&q=${encodeURIComponent(q)}`);
+    const js=await r.json();const box2=$('results');box2.innerHTML='';
+    if(!js.length){toast('Ничего не нашлось');box2.hidden=true;return}
+    js.forEach(p=>{const b=document.createElement('button');const [n,...rest]=p.display_name.split(', ');
+      b.innerHTML='<span></span><small></small>';b.firstChild.textContent=n;b.lastChild.textContent=rest.join(', ');
+      b.onclick=()=>{box2.hidden=true;const ll=[+p.lat,+p.lon];setFollow(false);map.setView(ll,16);showPlace(ll,n)};box2.appendChild(b)});
+    box2.hidden=false}catch{toast('Поиск сейчас недоступен')}};
+$('q').addEventListener('input',()=>{if(!$('q').value)$('results').hidden=true});
+map.on('click',()=>$('results').hidden=true);
+
+/* ---------- Точка и маршрут (онлайн) ---------- */
+let placeLL=null,routeTo=null,routeLine=null;
+function showPlace(ll,name){placeLL=ll;if(searchMarker)map.removeLayer(searchMarker);
+  searchMarker=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="pin"></div>',iconSize:[16,16]})}).addTo(map);
+  $('placeName').textContent=name||'Точка на карте';$('placeCoords').textContent=ll[0].toFixed(5)+', '+ll[1].toFixed(5);openSheet('place')}
+map.on('contextmenu',e=>showPlace([e.latlng.lat,e.latlng.lng]));
+$('routeHere').onclick=()=>{closeSheets();makeRoute(placeLL)};
+async function makeRoute(to){routeTo=to;const from=last?last.ll:[map.getCenter().lat,map.getCenter().lng];
+  if(!navigator.onLine){toast('Маршрут строится только с интернетом');return}
+  if(!last)toast('GPS ещё не поймал вас. Строю от центра карты.');
+  try{const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
+    const js=await (await fetch(u)).json();const r=js.routes&&js.routes[0];if(!r)throw 0;
+    if(routeLine)map.removeLayer(routeLine);
+    routeLine=L.polyline(r.geometry.coordinates.map(c=>[c[1],c[0]]),{color:getComputedStyle(document.documentElement).getPropertyValue('--route').trim(),weight:6,opacity:.85}).addTo(map);
+    const min=Math.round(r.duration/60);$('routeInfo').textContent=`${fmtD(r.distance)} ${U().d} · ${min>59?Math.floor(min/60)+' ч '+min%60+' мин':min+' мин'}`;
+    $('routeChip').hidden=false;setFollow(false);map.fitBounds(routeLine.getBounds(),{padding:[60,60]})}
+  catch{toast('Не удалось построить маршрут')}}
+$('routeClose').onclick=()=>{if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=null;$('routeChip').hidden=true};
+
+/* ---------- Настройки: тема, стиль, единицы ---------- */
+function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
+  seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
+segBind('themeSeg','theme',applyTheme);segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
+function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
+  b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
+  b.onclick=()=>{S.style=k;save();renderStyles();applyStyle();estimate()};el.appendChild(b)})}
+$('menuBtn').onclick=()=>{renderStyles();estimate();storageInfo();openSheet('settings')};
+
+/* ---------- Офлайн-карты ---------- */
+function tileList(){const b=map.getBounds(),z0=Math.max(8,Math.min(map.getZoom(),S.zmax)-3),z1=Math.min(S.zmax,STYLES[curStyle].max),out=[];
+  for(let z=z0;z<=z1;z++){const n=2**z,xs=x=>Math.floor((x+180)/360*n),ys=y=>{const r=y*Math.PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)};
+    for(let x=xs(b.getWest());x<=xs(b.getEast());x++)for(let y=ys(b.getNorth());y<=ys(b.getSouth());y++)out.push({z,x,y})}return out}
+const MAXT=6000;
+function estimate(){const t=tileList(),mb=(t.length*0.018).toFixed(0);
+  $('offlineInfo').textContent=t.length>MAXT?`Слишком большой район: ${t.length} плиток. Приблизьте карту или выберите меньшую детализацию.`:
+    `Стиль «${STYLES[curStyle].t}», ${t.length} плиток, примерно ${mb<1?'<1':mb} МБ. Скачивается район, который сейчас на экране.`;$('dlBtn').disabled=t.length>MAXT}
+let dlRunning=false;
+$('dlBtn').onclick=async()=>{if(dlRunning){dlRunning=false;return}const t=tileList();if(t.length>MAXT)return;
+  if(!navigator.onLine){toast('Нужен интернет');return}
+  try{await navigator.storage?.persist?.()}catch{}
+  dlRunning=true;$('dlBtn').textContent='Остановить';$('dlBar').hidden=false;let done=0,fail=0;const tpl=STYLES[curStyle].url;
+  const next=async()=>{while(dlRunning&&t.length){const c=t.shift();try{const r=await fetch(L.Util.template(tpl,{s:'a',...c}),{mode:'cors'});if(!r.ok)fail++}catch{fail++}
+    done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%'}};
+  await Promise.all([next(),next(),next(),next()]);
+  toast(dlRunning?(fail?`Готово, не скачалось: ${fail}`:'Район сохранён для офлайна'):'Загрузка остановлена');
+  dlRunning=false;$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
+$('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
+  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');toast('Сохранённые карты удалены');storageInfo()};
+async function storageInfo(){try{const c=await caches.open('sirdit-tiles'),n=(await c.keys()).length,e=await navigator.storage.estimate();
+  $('storageInfo').textContent=`Сохранено плиток: ${n}. Занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`}catch{$('storageInfo').textContent=''}}
+
+/* ---------- Ручное обновление ---------- */
+let reg=null;
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{reg=r;if(r.waiting)readyUpd()}).catch(()=>{});
+  let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!reloaded){reloaded=true;location.reload()}})}
+function readyUpd(){$('updInfo').textContent='Есть новая версия. Нажмите, чтобы установить.';$('updBtn').textContent='Установить обновление'}
+$('updBtn').onclick=async()=>{if(!reg){toast('Обновления работают, когда приложение открыто по ссылке https');return}
+  if(reg.waiting){reg.waiting.postMessage('skip');return}
+  if(!navigator.onLine){toast('Нужен интернет');return}
+  $('updInfo').textContent='Проверяю…';
+  try{await reg.update();const w=reg.installing||reg.waiting;
+    if(!w){$('updInfo').textContent='У вас последняя версия ('+VERSION+').';return}
+    if(w.state==='installed')readyUpd();else w.addEventListener('statechange',()=>{if(w.state==='installed')readyUpd()})}
+  catch{$('updInfo').textContent='Не удалось проверить. Попробуйте позже.'}};
+
+/* ---------- Старт ---------- */
+applyTheme();setMode(S.mode);applyUnits();
+</script>
+</body>
+</html>
