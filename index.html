@@ -45,6 +45,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 12px;height:48px}
 .search input{flex:1;min-width:0;border:0;background:none;outline:none;height:100%}
 .search input::placeholder{color:var(--muted)}
+.qclear{width:36px;height:36px;margin-right:-6px;display:grid;place-items:center;border-radius:50%;background:var(--soft);flex:none}.qclear svg{width:18px;height:18px}
 .sq{width:48px;height:48px;display:grid;place-items:center;flex:none}
 #results{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 64px);
   left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));overflow:hidden}
@@ -183,7 +184,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <div class="top">
   <form class="card search" id="searchForm" autocomplete="off">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-    <input id="q" type="search" placeholder="Что найти рядом?" enterkeyhint="search">
+    <input id="q" type="text" placeholder="Что найти рядом?" enterkeyhint="search">
+    <button type="button" class="qclear" id="qClear" hidden aria-label="Сбросить поиск"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </form>
   <button class="card sq" id="menuBtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 </div>
@@ -272,7 +274,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.13 бета';
+const VERSION='0.14 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -424,9 +426,17 @@ $('recBtn').onclick=()=>rec?stopRec():startRec();
 /* запись поездок пока выключена */
 
 /* ---------- Листы ---------- */
-function openSheet(id,modal=true){closeSheets();$('shade').hidden=!modal;$(id).hidden=false}
+let layerPushed=false,ignorePop=false;
+function pushLayer(){if(!layerPushed){try{history.pushState({layer:1},'')}catch{}layerPushed=true}}
+function dropLayer(){if(layerPushed){layerPushed=false;ignorePop=true;try{history.back()}catch{ignorePop=false}}}
+function openSheet(id,modal=true){closeSheets();$('shade').hidden=!modal;$(id).hidden=false;pushLayer();syncClear()}
+function closeAll(){closeSheets();dropLayer();syncClear()}
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.hidden=true);$('shade').hidden=true}
-$('shade').onclick=closeSheets;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
+$('shade').onclick=closeAll;document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeAll);
+addEventListener('popstate',()=>{if(ignorePop){ignorePop=false;return}layerPushed=false;
+  if(!$('place').hidden&&lastResults){openSheet('rsheet',false);return}      // из карточки — назад к списку
+  const open=[...document.querySelectorAll('.sheet')].some(x=>!x.hidden)||!$('results').hidden||lastResults;
+  if(open)clearSearch()});
 
 /* ---------- Поездки ---------- */
 const shown=L.layerGroup().addTo(map);
@@ -583,7 +593,12 @@ function showResults(title,items,emptyMsg,keep){sugBox.hidden=true;found.clearLa
     const ref=lastResults;overpass(q).then(js=>{if(!js||lastResults!==ref)return;const m={};js.elements.forEach(e=>m[e.type+e.id]=e.tags||{});
       need.forEach(p=>{p.tags=m[p.osm.type+p.osm.id]||{}});if(!$('rsheet').hidden)showResults(title,ref.items,emptyMsg,true)})}
   map.fitBounds(L.latLngBounds(items.slice(0,8).map(p=>p.ll).concat([me])),{paddingTopLeft:[40,80],paddingBottomRight:[40,Math.round(innerHeight*0.5)],maxZoom:16})}
-$('rclose').onclick=()=>{closeSheets();found.clearLayers();lastResults=null};
+function syncClear(){$('qClear').hidden=!($('q').value||lastResults||!$('rsheet').hidden||!$('place').hidden)}
+function clearSearch(){$('q').value='';sugBox.hidden=true;found.clearLayers();lastResults=null;openOnly=false;clearTimeout(sugT);sugN++;
+  if(searchMarker&&!routeData){map.removeLayer(searchMarker);searchMarker=null}closeSheets();dropLayer();syncClear()}
+$('rclose').onclick=clearSearch;
+$('qClear').onclick=()=>{clearSearch();$('q').blur()};
+$('q').addEventListener('input',syncClear);
 
 async function catSearch(c){$('q').blur();sugBox.hidden=true;if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
   const [lat,lon]=here();toast('Ищу рядом: '+c.t.toLowerCase()+'…',30000);
