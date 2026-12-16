@@ -172,13 +172,16 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sumgrid span{color:var(--muted);font-size:14px}.sumgrid b{font:700 18px var(--num);font-variant-numeric:tabular-nums}
 .sumgrid small{grid-column:2;color:var(--muted);font-size:12px;margin:-2px 0 6px}
 #sumAgain{flex:1}
-#replayBar{position:absolute;z-index:520;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
-  padding:10px 12px;display:none;flex-direction:column;gap:8px}
+#replayBar{position:absolute;z-index:520;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
+  padding:6px 8px 6px 6px;display:none;flex-direction:column;gap:2px}
+.rpa{display:flex;align-items:center;gap:6px}
+.rpbtn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:700 14px var(--num);flex:none;background:var(--soft)}
+.rpbtn svg{width:20px;height:20px}.rpbtn.main{background:var(--accent);color:var(--accent-fg);font-size:16px}
+#rpSeek{flex:1;min-width:0;accent-color:var(--accent);height:28px;margin:0}
+.rpb{display:flex;align-items:center;gap:8px;padding:0 4px 0 6px;font:600 13px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.rpb #rpZoom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rpview{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font:500 12px var(--font);flex:none}
 .replaying #replayBar{display:flex}.replaying .bottom,.replaying .top,.replaying .side,.replaying .locate,.replaying #results{display:none!important}
-.rp1{display:flex;align-items:center;gap:8px}.rp1 b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp1 .sq{width:40px;height:40px}
-#rpSeek{width:100%;accent-color:var(--accent);height:28px}
-.rp2{display:flex;gap:10px;align-items:center}#rpPlay{width:64px;justify-content:center;font-size:18px}.rp2 .seg{flex:1}
-.rp3{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;font:600 14px var(--num);font-variant-numeric:tabular-nums}.rp3 span{white-space:nowrap}#rpZoom{flex-basis:100%}
 .zoomtag{color:var(--accent)}
 .legend{display:flex;align-items:center;gap:3px}.legend i{width:22px;height:6px;border-radius:3px}.legend small{color:var(--muted);font-size:12px;margin-left:6px}
 .track .row .play{background:var(--accent)!important;color:var(--accent-fg)}
@@ -222,13 +225,17 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 <button class="card sq on locate" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
 <div class="card" id="replayBar">
-  <div class="rp1"><b id="rpTitle"></b><button class="sq" id="rpClose" aria-label="Закрыть повтор"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Перемотка">
-  <div class="rp2"><button class="btn" id="rpPlay" aria-label="Смотреть">▶</button>
-    <div class="seg" id="rpSpeed"><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="16">16×</button><button data-v="64">64×</button></div></div>
-  <div class="seg" id="rpView"><button data-v="cam">Как в поездке</button><button data-v="all">Обзор</button></div>
-  <div class="rp3"><span id="rpTime">0:00</span><span id="rpSpd"></span><span id="rpDist"></span><span id="rpZoom" class="zoomtag"></span></div>
-  <div class="legend" id="rpLegend"></div>
+  <div class="rpa">
+    <button class="rpbtn main" id="rpPlay" aria-label="Смотреть">▶</button>
+    <input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Перемотка">
+    <button class="rpbtn" id="rpSpeedBtn" aria-label="Скорость повтора">4×</button>
+    <button class="rpbtn" id="rpClose" aria-label="Закрыть повтор"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="rpb">
+    <span id="rpTime">0:00</span><span id="rpSpd"></span><span id="rpDist"></span><span id="rpZoom" class="zoomtag"></span>
+    <button class="rpview" id="rpViewBtn">Обзор</button>
+  </div>
+  <span hidden id="rpTitle"></span><span hidden id="rpLegend"></span><div hidden id="rpSpeed"></div><div hidden id="rpView"></div>
 </div>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
@@ -310,7 +317,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.19 бета';
+const VERSION='0.20 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -518,25 +525,25 @@ function startReplay(r){closeAll();if(nav)return;exitDrive();clearSearch();
   shownBear=0;if(canRotate)map.setBearing(0);setFollow(false);
   document.body.classList.add('replaying');$('rpTitle').textContent=r.name;
   $('rpLegend').innerHTML=SPDCOL.map((c,i)=>`<i style="background:${c}"></i>`).join('')+`<small>медленно → быстро</small>`;
-  map.fitBounds(L.latLngBounds(pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,Math.round(innerHeight*0.32)]});
+  map.fitBounds(L.latLngBounds(pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,130]});
   rp.cam=LS.get('rpView','cam')==='cam';rp.mode=r.mode;if(rp.cam)rp.speed=4;rpViewSync();
   rpSpeedSync();rpDraw();setTimeout(()=>{rpPlay(true)},700)}
-function rpViewSync(){$('rpView').querySelectorAll('button').forEach(b=>b.classList.toggle('on',(b.dataset.v==='cam')===rp.cam))}
+function rpViewSync(){$('rpViewBtn').textContent=rp.cam?'Обзор':'Как в поездке'}
 /* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
 function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
   const z=driveZoom(s.kmh,rp.mode),mpp=156543.03*Math.cos(s.ll[0]*Math.PI/180)/2**z;
   map.setView(dest(s.ll,-bearing(),innerHeight*0.2*mpp),z,{animate:false});
   if(z!==rp.z){if(rp.z!=null)rp.zch=(rp.zch||0)+1;rp.z=z}
-  $('rpZoom').textContent='масштаб '+z+(rp.zch?' · смен '+rp.zch:'')}
-$('rpView').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.cam=b.dataset.v==='cam';LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
-  if(!rp.cam){shownBear=0;if(canRotate)map.setBearing(0);$('rpZoom').textContent='';map.fitBounds(L.latLngBounds(rp.pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,Math.round(innerHeight*0.36)]})}
+  $('rpZoom').textContent='масш. '+z+(rp.zch?' ·'+rp.zch:'')}
+$('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
+  if(!rp.cam){shownBear=0;if(canRotate)map.setBearing(0);$('rpZoom').textContent='';map.fitBounds(L.latLngBounds(rp.pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,130]})}
   else{rp.z=null;rp.zch=0;rpDraw(true)}};
 function rpAt(t){const p=rp.pts;while(rp.i<p.length-2&&p[rp.i+1][2]<=t)rp.i++;while(rp.i>0&&p[rp.i][2]>t)rp.i--;
   const a=p[rp.i],b=p[Math.min(rp.i+1,p.length-1)],f=b[2]>a[2]?Math.max(0,Math.min(1,(t-a[2])/(b[2]-a[2]))):0;
   return{ll:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],kmh:a[3]+(b[3]-a[3])*f,dist:rp.cum[rp.i]+(rp.cum[Math.min(rp.i+1,p.length-1)]-rp.cum[rp.i])*f,head:a!==b?brg(a,b):null}}
 function rpDraw(follow){const s=rpAt(rp.t);rp.mk.setLatLng(s.ll);const el=document.getElementById('rpMe');if(el&&s.head!=null)el.style.transform='rotate('+Math.round(s.head+bearing())+'deg)';
   if(rp.cam)rpCamera(s);else if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
-  $('rpTime').textContent=fmtT(rp.t)+' / '+fmtT(rp.total);$('rpSpd').textContent=Math.round(s.kmh*U().k)+' '+U().sp;$('rpDist').textContent=fmtD(s.dist)+' '+U().d;
+  $('rpTime').textContent=fmtT(rp.t)+'/'+fmtT(rp.total);$('rpSpd').textContent=Math.round(s.kmh*U().k)+' '+U().sp;$('rpDist').textContent=fmtD(s.dist)+' '+U().d;
   if(!rp.seeking)$('rpSeek').value=Math.round(rp.t/rp.total*1000)}
 function rpLoop(ts){if(!rp||!rp.playing)return;const dt=rp.last?Math.min(0.25,(ts-rp.last)/1000):0;rp.last=ts;
   rp.t=Math.min(rp.total,rp.t+dt*rp.speed);
@@ -544,7 +551,8 @@ function rpLoop(ts){if(!rp||!rp.playing)return;const dt=rp.last?Math.min(0.25,(t
   if(rp.t>=rp.total){rpDraw(true);rpPlay(false);return}rp.raf=requestAnimationFrame(rpLoop)}
 function rpPlay(on){if(!rp)return;if(on&&rp.t>=rp.total){rp.t=0;rp.i=0}rp.playing=on;rp.last=0;$('rpPlay').textContent=on?'❚❚':'▶';$('rpPlay').setAttribute('aria-label',on?'Пауза':'Смотреть');
   if(on)rp.raf=requestAnimationFrame(rpLoop);else cancelAnimationFrame(rp.raf)}
-function rpSpeedSync(){$('rpSpeed').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v===rp.speed))}
+function rpSpeedSync(){$('rpSpeedBtn').textContent=rp.speed+'×'}
+$('rpSpeedBtn').onclick=()=>{if(!rp)return;const v=[1,4,16,64];rp.speed=v[(v.indexOf(rp.speed)+1)%v.length];rpSpeedSync()};
 $('rpPlay').onclick=()=>rpPlay(!rp.playing);
 $('rpSpeed').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.speed=+b.dataset.v;rpSpeedSync()};
 $('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
