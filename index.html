@@ -32,6 +32,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
 #map{position:absolute;inset:0;background:var(--soft)}
 .leaflet-container{background:var(--soft);font:inherit}
+.night .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
 .leaflet-control-attribution{font-size:9px;background:color-mix(in srgb,var(--panel) 80%,transparent)!important;color:var(--muted)}
 .leaflet-control-attribution a{color:var(--muted)}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--fg)}
@@ -204,7 +205,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
     <div class="group"><div class="label">Обновление приложения</div>
       <div class="note" id="updInfo">Обновления скачиваются только когда вы нажмёте кнопку.</div>
       <div class="row"><button class="btn ghost" id="updBtn">Проверить обновления</button></div></div>
-    <div class="note">Карты © участники OpenStreetMap, CARTO, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS OSRM. Поиск: Photon, Overpass. Оценки — по ссылке в Google Maps. Версия <span id="ver"></span></div>
+    <div class="note">Карты © участники OpenStreetMap, HOT, OSM France, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS OSRM. Поиск: Photon, Overpass. Оценки — по ссылке в Google Maps. Версия <span id="ver"></span></div>
   </div>
 </section>
 
@@ -229,7 +230,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-const VERSION='0.5 бета';
+const VERSION='0.6 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -251,8 +252,8 @@ const save=()=>LS.set('settings',S);
 /* ---------- Карта ---------- */
 const STYLES={
   auto:{t:'По режиму',d:'Подбирает сама'},
-  light:{t:'Светлая',d:'CARTO Voyager',url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap © CARTO'},
-  dark:{t:'Тёмная',d:'CARTO Dark',url:'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap © CARTO'},
+  light:{t:'Светлая',d:'OSM Humanitarian, дороги',url:'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap, HOT, OSM France'},
+  dark:{t:'Тёмная',d:'Ночной вариант светлой',url:'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap, HOT, OSM France',night:true},
   bike:{t:'Вело',d:'CyclOSM, велодорожки',url:'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',max:19,att:'© OpenStreetMap, CyclOSM'},
   topo:{t:'Рельеф',d:'OpenTopoMap, тропы',url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',max:17,att:'© OpenStreetMap, OpenTopoMap'}
 };
@@ -264,6 +265,7 @@ function isDark(){return S.theme==='dark'||(S.theme==='auto'&&matchMedia('(prefe
 function styleKey(){if(S.style!=='auto')return S.style;if(isDark())return 'dark';return {car:'light',foot:'topo',bike:'bike'}[S.mode]}
 function applyStyle(){const k=styleKey();if(k===curStyle)return;curStyle=k;const s=STYLES[k];
   if(tiles)map.removeLayer(tiles);
+  map.getContainer().classList.toggle('night',!!s.night);
   tiles=L.tileLayer(s.url,{maxZoom:s.max,maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
   tiles.bringToBack()}
 function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';

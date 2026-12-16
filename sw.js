@@ -1,12 +1,12 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.5';
+const VERSION = 'sirdit-app-0.6';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'
 ];
-const TILE_HOSTS = /basemaps\.cartocdn\.com|tile-cyclosm\.openstreetmap\.fr|tile\.opentopomap\.org/;
+const TILE_HOSTS = /tile\.openstreetmap\.fr|tile-cyclosm\.openstreetmap\.fr|tile\.opentopomap\.org/;
 
 self.addEventListener('install', e => {
   // Без skipWaiting: новая версия ждёт, пока пользователь сам нажмёт «Установить обновление».
@@ -16,6 +16,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(ks => Promise.all(ks.filter(k => k.startsWith('sirdit-app-') && k !== VERSION).map(k => caches.delete(k))))
+    .then(() => caches.open(TILES)).then(c => c.keys().then(ks => Promise.all(ks.filter(r => r.url.includes('cartocdn')).map(r => c.delete(r)))))
     .then(() => self.clients.claim()));
 });
 
