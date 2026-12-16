@@ -132,6 +132,14 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pacts{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .pacts .btn{flex:none;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
 .back{align-self:flex-start;color:var(--accent);font-weight:600;padding:4px 0}
+#driveTop{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
+  display:none;align-items:center;gap:10px;padding:6px 6px 6px 14px}
+#driveTop b{flex:1;font-size:16px}#driveTop .btn{height:40px}
+#compassNeedle{transition:transform .25s}
+.driving #driveTop{display:flex}.navigating #driveTop{display:none!important}
+.driving .top,.driving #modes,.driving #results,.driving #routeChip{display:none!important}
+.driving .side{top:calc(env(safe-area-inset-top,0px) + 76px)}.driving #driveBtn{display:none}
+.driving .speed{font-size:64px}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -163,6 +171,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   <button class="card sq" id="menuBtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 </div>
 <div class="card" id="results" hidden></div>
+<div class="card" id="driveTop"><svg viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 3l7 18-7-4-7 4z"/></svg><b id="driveMode">Режим езды</b><button class="btn ghost" id="driveExit">Выйти</button></div>
 <div class="card" id="navTop">
   <svg viewBox="0 0 24 24" id="navIcon" class="navic"><path d="M12 20V5M6 11l6-6 6 6"/></svg>
   <div class="navtx"><b id="navDist"></b><span id="navText">Жду сигнал GPS…</span></div>
@@ -171,6 +180,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 
 <div class="side">
   <button class="card sq on" id="followBtn" aria-label="Моё место"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
+  <button class="card sq" id="compassBtn" hidden aria-label="Поворот карты"><svg viewBox="0 0 24 24" id="compassNeedle"><path d="M12 3l4 9h-8z" fill="#e0393e" stroke="#e0393e"/><path d="M12 21l-4-9h8z"/></svg></button>
+  <button class="card sq" id="driveBtn" aria-label="Режим езды"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></svg></button>
   <button class="card sq" id="tracksBtn" aria-label="Мои поездки"><svg viewBox="0 0 24 24"><path d="M6 19c-2 0-3-1.5-3-3s1-3 3-3h12c2 0 3-1.5 3-3s-1-3-3-3H9"/><circle cx="6" cy="19" r="0.5"/><circle cx="7" cy="7" r="2"/></svg></button>
 </div>
 
@@ -249,8 +260,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <div id="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.8 бета';
+const VERSION='0.9 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -282,7 +294,7 @@ const STYLES={
   topo:{t:'Рельеф',d:'OpenTopoMap, тропы',url:'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',max:17,att:'© OpenStreetMap, OpenTopoMap'}
 };
 const view=LS.get('view',{c:[44.2999,-120.8345],z:13});
-const map=L.map('map',{zoomControl:false,preferCanvas:true,fadeAnimation:false,markerZoomAnimation:false,attributionControl:true}).setView(view.c,view.z);
+const map=L.map('map',{rotate:true,touchRotate:false,shiftKeyRotate:false,rotateControl:false,bearing:0,zoomControl:false,preferCanvas:true,fadeAnimation:false,markerZoomAnimation:false,attributionControl:true}).setView(view.c,view.z);
 map.attributionControl.setPrefix('');
 let tiles=null,curStyle=null;
 function isDark(){return S.theme==='dark'||(S.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
@@ -304,7 +316,7 @@ function applyUnits(){$('spdUnit').textContent=U().sp;$('distUnit').textContent=
 /* ---------- Режимы ---------- */
 const MODE={car:{zoom:16,router:'routed-car'},foot:{zoom:17,router:'routed-foot'},bike:{zoom:16,router:'routed-bike'}};
 function setMode(m){S.mode=m;save();document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
-  applyStyle();ovDrawnKey='';refreshOverlay();if(follow&&last)map.setView(last.ll,autoZoom(lastKmh));if(routeTo)makeRoute(routeTo,{keepNav:!!nav})}
+  applyStyle();ovDrawnKey='';refreshOverlay();if(driving){$('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[m];orient(m==='foot');curZoomBand=null}if(follow&&last)map.setView(last.ll,autoZoom(lastKmh));if(routeTo)makeRoute(routeTo,{keepNav:!!nav})}
 $('modes').onclick=e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.mode)};
 function autoZoom(kmh){if(S.mode!=='car')return MODE[S.mode].zoom;return kmh<15?17:kmh<45?16:kmh<80?15:14}
 
@@ -313,7 +325,7 @@ const meIcon=L.divIcon({className:'',html:'<div class="me" id="meEl"><b></b><i><
 const me=L.marker(view.c,{icon:meIcon,interactive:false,keyboard:false});
 let follow=true,last=null,lastKmh=0,lastHead=-1,curZoomBand=null;
 function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v)}
-$('followBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…');return}setFollow(true);map.setView(last.ll,autoZoom(lastKmh))};
+$('followBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…');return}setFollow(true);curZoomBand=null;placeMap(last.ll,lastKmh,false)};
 map.on('dragstart',()=>setFollow(false));
 function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
 function onPos(p){
@@ -323,9 +335,7 @@ function onPos(p){
   const shown=kmh*U().k;$('spd').textContent=shown<1?'0':shown.toFixed(shown<10?1:0);
   $('gps').textContent=S.units==='mi'?'±'+Math.round(acc*3.281)+' фт':'±'+Math.round(acc)+' м';
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(ll);
-  const h=p.coords.heading,el=document.getElementById('meEl');
-  if(el&&h!=null&&!isNaN(h)&&kmh>3){if(Math.abs(h-lastHead)>6){el.style.transform='rotate('+h+'deg)';lastHead=h}el.classList.add('dir')}else if(el)el.classList.remove('dir');
-  if(follow){const z=autoZoom(kmh);if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false})}
+  updateMe(ll,kmh,p.coords.heading,acc);
   if(rec&&acc<40){const prev=rec.pts[rec.pts.length-1],d=prev?hav(prev,ll):0;
     const minStep=S.mode==='car'?15:S.mode==='bike'?6:4;
     if(!prev||d>minStep){rec.pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6)]);rec.dist+=d;recLine.addLatLng(ll)}
@@ -336,6 +346,51 @@ function onPos(p){
 if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
   $('gps').textContent='нет';toast(e.code===1?'Нет доступа к местоположению. Разрешите его в настройках Chrome.':'GPS пока не ловит',3500)},
   {enableHighAccuracy:true,maximumAge:2000,timeout:30000})}
+
+/* ---------- Режим езды: карта по ходу движения, взгляд вперёд, авто-приближение ---------- */
+const canRotate=typeof map.setBearing==='function';
+let driving=false,headUp=LS.get('headUp',true),heading=null,shownBear=0,lastRot=0,compassHead=null;
+const bearing=()=>canRotate?map.getBearing():0;
+function angDiff(a,b){return((a-b+540)%360)-180}
+function setArrow(){const el=document.getElementById('meEl');if(!el)return;
+  if(heading==null){el.classList.remove('dir');return}el.classList.add('dir');el.style.transform='rotate('+Math.round(heading+bearing())+'deg)'}
+function setCompass(){const b=bearing();$('compassBtn').hidden=!(driving||Math.abs(b)>1);$('compassNeedle').style.transform='rotate('+b+'deg)';
+  $('compassBtn').classList.toggle('on',driving&&headUp)}
+function rotateTo(target,force){if(!canRotate)return;const now=Date.now();if(!force&&now-lastRot<250)return;
+  const d=angDiff(target,shownBear);if(!force&&Math.abs(d)<3)return;shownBear=(shownBear+(force?d:d*0.6)+360)%360;lastRot=now;map.setBearing(shownBear);setArrow();setCompass()}
+function dest(ll,brg,m){const R=6371000,r=Math.PI/180,b=brg*r,la=ll[0]*r,lo=ll[1]*r,d=m/R;
+  const la2=Math.asin(Math.sin(la)*Math.cos(d)+Math.cos(la)*Math.sin(d)*Math.cos(b));
+  return[la2/r,(lo+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(la),Math.cos(d)-Math.sin(la)*Math.sin(la2)))/r]}
+function driveZoom(kmh){if(S.mode==='car')return kmh<15?17:kmh<45?16:kmh<80?15:14;if(S.mode==='bike')return kmh<14?17:16;return 18}
+function placeMap(ll,kmh,animate){const z=driving?driveZoom(kmh):autoZoom(kmh);
+  if(!driving){if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false});return}
+  const mpp=156543.03*Math.cos(ll[0]*Math.PI/180)/2**z,ahead=innerHeight*0.2*mpp;   // вы внизу экрана, впереди больше дороги
+  const c=dest(ll,-bearing(),ahead);
+  if(z!==curZoomBand){curZoomBand=z;map.setView(c,z,{animate:false})}else map.setView(c,z,{animate:!!animate,pan:{duration:.8,easeLinearity:1}})}
+function updateMe(ll,kmh,gpsHead,acc){
+  const minV={car:6,bike:4,foot:2.5}[S.mode];
+  if(gpsHead!=null&&!isNaN(gpsHead)&&kmh>=minV&&acc<50)heading=gpsHead;
+  else if(S.mode==='foot'&&compassHead!=null)heading=compassHead;           // пешком на месте — по компасу
+  if(driving&&headUp&&heading!=null)rotateTo(-heading);
+  setArrow();if(follow)placeMap(ll,kmh,true)}
+/* компас телефона: пешком, когда GPS не знает направления */
+function onOrient(e){let a=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute||e.type==='deviceorientationabsolute')&&e.alpha!=null?360-e.alpha:null;
+  if(a==null)return;a=(a+(screen.orientation?.angle||0))%360;compassHead=a;
+  if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp)rotateTo(-a);else setArrow()}}
+let orientOn=false;function orient(on){if(on===orientOn)return;orientOn=on;const ev='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
+  if(on)addEventListener(ev,onOrient);else{removeEventListener(ev,onOrient);compassHead=null}}
+function enterDrive(){if(driving)return;driving=true;document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
+  $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
+  keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
+  if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
+function exitDrive(){if(!driving)return;driving=false;document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);
+  shownBear=0;if(canRotate)map.setBearing(0);setArrow();setCompass();curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)}
+$('driveBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…')}enterDrive()};
+$('driveExit').onclick=exitDrive;
+$('compassBtn').onclick=()=>{if(driving){headUp=!headUp;LS.set('headUp',headUp);toast(headUp?'Карта поворачивается по движению':'Север всегда сверху');
+    if(headUp&&heading!=null)rotateTo(-heading,true);else{shownBear=0;if(canRotate)map.setBearing(0)}}
+  else{shownBear=0;if(canRotate)map.setBearing(0)}setArrow();setCompass()};
+if(!canRotate)LS.set('headUp',headUp);
 
 /* ---------- Запись поездки ---------- */
 let rec=null,recLine=null,timer=null,wake=null;
@@ -578,11 +633,11 @@ $('navVoice').onclick=()=>{voiceOn=!voiceOn;LS.set('voice',voiceOn);setVoiceBtn(
 function startNav(reroute){const c=routeData.coords,cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));
   let j=0;const steps=routeData.steps.map(s=>{if(s.i!=null)return{...s,at:cum[Math.min(s.i,cum.length-1)]};let best=j,bd=1e9;for(let i=j;i<c.length;i++){const d=hav(c[i],s.ll);if(d<bd){bd=d;best=i}if(bd<2&&i>best+5)break}j=best;return{...s,at:cum[best]}}).filter(worth);
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo};
-  document.body.classList.add('navigating');$('routeChip').hidden=true;closeSheets();setVoiceBtn();keepAwake(true);setFollow(true);
+  document.body.classList.add('navigating');$('routeChip').hidden=true;closeSheets();setVoiceBtn();enterDrive();setFollow(true);
   if(!reroute){speak('Маршрут начат. '+(steps[0]?'Через '+sayDist(steps[0].at)+' '+lc1(steps[0].verbal||stepText(steps[0])):''))}else speak('Маршрут перестроен');
   if(last)navUpdate(last.ll,lastKmh,10);else{$('navDist').textContent='';$('navText').textContent='Жду сигнал GPS…'}}
 $('navGo').onclick=()=>{if(!routeData)return;if(!last){toast('Жду сигнал GPS, чтобы начать…');}startNav(false)};
-function endNav(){nav=null;document.body.classList.remove('navigating');if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
+function endNav(){nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData){$('routeChip').hidden=false}}
 $('navEnd').onclick=()=>{endNav();clearRoute()};
 
@@ -601,7 +656,7 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr=S.
   const sLeft=nav.dur*left/nav.total;const arr=new Date(Date.now()+sLeft*1000);
   $('navLeft').textContent=fmtMin(sLeft);$('navSub').textContent=`${fmtD(left)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
   if(left<25){$('navIcon').innerHTML=ARRIVE_IC;$('navIcon').style.transform='';$('navDist').textContent='';$('navText').textContent='Вы на месте';
-    speak('Вы прибыли');nav=null;setTimeout(()=>{document.body.classList.remove('navigating');if(!rec)keepAwake(false);clearRoute()},4000);return}
+    speak('Вы прибыли');nav=null;setTimeout(()=>{document.body.classList.remove('navigating');exitDrive();clearRoute()},4000);return}
   const st=nav.steps.find(s=>s.at>along+3);if(!st)return;const dTo=st.at-along,i=nav.steps.indexOf(st);
   $('navDist').textContent=fmtDist(dTo);$('navText').textContent=stepText(st);
   if(st.type==='arrive'){$('navIcon').innerHTML=ARRIVE_IC;$('navIcon').style.transform=''}
@@ -694,7 +749,7 @@ $('updBtn').onclick=async()=>{if(!reg){toast('Обновления работа�
   catch{$('updInfo').textContent='Не удалось проверить. Попробуйте позже.'}};
 
 /* ---------- Старт ---------- */
-applyTheme();setMode(S.mode);applyUnits();setVoiceBtn();
+applyTheme();setMode(S.mode);applyUnits();setVoiceBtn();setCompass();
 </script>
 </body>
 </html>

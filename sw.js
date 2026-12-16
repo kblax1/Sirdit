@@ -1,16 +1,20 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.8';
+const VERSION = 'sirdit-app-0.9';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'
+  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
+  'https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js'
 ];
 const TILE_HOSTS = /tile\.openstreetmap\.fr|tile-cyclosm\.openstreetmap\.fr|tile\.opentopomap\.org/;
 
 self.addEventListener('install', e => {
   // Без skipWaiting: новая версия ждёт, пока пользователь сам нажмёт «Установить обновление».
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
+  e.waitUntil(caches.open(VERSION).then(async c => {
+    await c.addAll(SHELL.filter(u => !u.startsWith('http')).map(u => new Request(u, { cache: 'reload' })));
+    await Promise.all(SHELL.filter(u => u.startsWith('http')).map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})));
+  }));
 });
 
 self.addEventListener('activate', e => {
