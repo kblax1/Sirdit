@@ -178,7 +178,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .rp1{display:flex;align-items:center;gap:8px}.rp1 b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp1 .sq{width:40px;height:40px}
 #rpSeek{width:100%;accent-color:var(--accent);height:28px}
 .rp2{display:flex;gap:10px;align-items:center}#rpPlay{width:64px;justify-content:center;font-size:18px}.rp2 .seg{flex:1}
-.rp3{display:flex;justify-content:space-between;font:600 15px var(--num);font-variant-numeric:tabular-nums}
+.rp3{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;font:600 14px var(--num);font-variant-numeric:tabular-nums}.rp3 span{white-space:nowrap}#rpZoom{flex-basis:100%}
+.zoomtag{color:var(--accent)}
 .legend{display:flex;align-items:center;gap:3px}.legend i{width:22px;height:6px;border-radius:3px}.legend small{color:var(--muted);font-size:12px;margin-left:6px}
 .track .row .play{background:var(--accent)!important;color:var(--accent-fg)}
 .empty{color:var(--muted);text-align:center;padding:16px 0}
@@ -225,7 +226,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
   <input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Перемотка">
   <div class="rp2"><button class="btn" id="rpPlay" aria-label="Смотреть">▶</button>
     <div class="seg" id="rpSpeed"><button data-v="1">1×</button><button data-v="4">4×</button><button data-v="16">16×</button><button data-v="64">64×</button></div></div>
-  <div class="rp3"><span id="rpTime">0:00</span><span id="rpSpd"></span><span id="rpDist"></span></div>
+  <div class="seg" id="rpView"><button data-v="cam">Как в поездке</button><button data-v="all">Обзор</button></div>
+  <div class="rp3"><span id="rpTime">0:00</span><span id="rpSpd"></span><span id="rpDist"></span><span id="rpZoom" class="zoomtag"></span></div>
   <div class="legend" id="rpLegend"></div>
 </div>
 <div class="card bottom">
@@ -241,7 +243,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
     <button data-mode="foot"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 3-6 3 2v4M8 11l3-4 3 1 2 4M12 15l-1-5"/></svg>Пешком</button>
     <button data-mode="bike"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5L15 9M8 6h3"/></svg>Велосипед</button>
   </div>
-  <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div></div>
+  <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div><div class="unit zoomtag" id="liveZoom"></div></div>
   <div hidden><b id="dist"></b><span id="distUnit"></span><b id="time"></b><b id="avg"></b><b id="gps"></b><button id="recBtn"></button><button id="tracksBtn"></button></div>
 </div>
 
@@ -308,7 +310,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.18 бета';
+const VERSION='0.19 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -411,11 +413,12 @@ function rotateTo(target,force){if(!canRotate)return;const now=Date.now();if(!fo
 function dest(ll,brg,m){const R=6371000,r=Math.PI/180,b=brg*r,la=ll[0]*r,lo=ll[1]*r,d=m/R;
   const la2=Math.asin(Math.sin(la)*Math.cos(d)+Math.cos(la)*Math.sin(d)*Math.cos(b));
   return[la2/r,(lo+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(la),Math.cos(d)-Math.sin(la)*Math.sin(la2)))/r]}
-function driveZoom(kmh){if(S.mode==='car')return kmh<15?17:kmh<45?16:kmh<80?15:14;if(S.mode==='bike')return kmh<14?17:16;return 18}
+function driveZoom(kmh,mode=S.mode){if(mode==='car')return kmh<15?17:kmh<45?16:kmh<80?15:14;if(mode==='bike')return kmh<14?17:16;return 18}
 function placeMap(ll,kmh,animate){const z=driving?driveZoom(kmh):autoZoom(kmh);
   if(!driving){if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false});return}
   const mpp=156543.03*Math.cos(ll[0]*Math.PI/180)/2**z,ahead=innerHeight*0.2*mpp;   // вы внизу экрана, впереди больше дороги
   const c=dest(ll,-bearing(),ahead);
+  $('liveZoom').textContent='· масштаб '+z;
   if(z!==curZoomBand){curZoomBand=z;map.setView(c,z,{animate:false})}else map.setView(c,z,{animate:!!animate,pan:{duration:.8,easeLinearity:1}})}
 function updateMe(ll,kmh,gpsHead,acc){
   const minV={car:6,bike:4,foot:2.5}[S.mode];moving=kmh>=minV;
@@ -516,12 +519,23 @@ function startReplay(r){closeAll();if(nav)return;exitDrive();clearSearch();
   document.body.classList.add('replaying');$('rpTitle').textContent=r.name;
   $('rpLegend').innerHTML=SPDCOL.map((c,i)=>`<i style="background:${c}"></i>`).join('')+`<small>медленно → быстро</small>`;
   map.fitBounds(L.latLngBounds(pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,Math.round(innerHeight*0.32)]});
+  rp.cam=LS.get('rpView','cam')==='cam';rp.mode=r.mode;if(rp.cam)rp.speed=4;rpViewSync();
   rpSpeedSync();rpDraw();setTimeout(()=>{rpPlay(true)},700)}
+function rpViewSync(){$('rpView').querySelectorAll('button').forEach(b=>b.classList.toggle('on',(b.dataset.v==='cam')===rp.cam))}
+/* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
+function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
+  const z=driveZoom(s.kmh,rp.mode),mpp=156543.03*Math.cos(s.ll[0]*Math.PI/180)/2**z;
+  map.setView(dest(s.ll,-bearing(),innerHeight*0.2*mpp),z,{animate:false});
+  if(z!==rp.z){if(rp.z!=null)rp.zch=(rp.zch||0)+1;rp.z=z}
+  $('rpZoom').textContent='масштаб '+z+(rp.zch?' · смен '+rp.zch:'')}
+$('rpView').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.cam=b.dataset.v==='cam';LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
+  if(!rp.cam){shownBear=0;if(canRotate)map.setBearing(0);$('rpZoom').textContent='';map.fitBounds(L.latLngBounds(rp.pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,Math.round(innerHeight*0.36)]})}
+  else{rp.z=null;rp.zch=0;rpDraw(true)}};
 function rpAt(t){const p=rp.pts;while(rp.i<p.length-2&&p[rp.i+1][2]<=t)rp.i++;while(rp.i>0&&p[rp.i][2]>t)rp.i--;
   const a=p[rp.i],b=p[Math.min(rp.i+1,p.length-1)],f=b[2]>a[2]?Math.max(0,Math.min(1,(t-a[2])/(b[2]-a[2]))):0;
   return{ll:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],kmh:a[3]+(b[3]-a[3])*f,dist:rp.cum[rp.i]+(rp.cum[Math.min(rp.i+1,p.length-1)]-rp.cum[rp.i])*f,head:a!==b?brg(a,b):null}}
-function rpDraw(follow){const s=rpAt(rp.t);rp.mk.setLatLng(s.ll);const el=document.getElementById('rpMe');if(el&&s.head!=null)el.style.transform='rotate('+Math.round(s.head)+'deg)';
-  if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
+function rpDraw(follow){const s=rpAt(rp.t);rp.mk.setLatLng(s.ll);const el=document.getElementById('rpMe');if(el&&s.head!=null)el.style.transform='rotate('+Math.round(s.head+bearing())+'deg)';
+  if(rp.cam)rpCamera(s);else if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
   $('rpTime').textContent=fmtT(rp.t)+' / '+fmtT(rp.total);$('rpSpd').textContent=Math.round(s.kmh*U().k)+' '+U().sp;$('rpDist').textContent=fmtD(s.dist)+' '+U().d;
   if(!rp.seeking)$('rpSeek').value=Math.round(rp.t/rp.total*1000)}
 function rpLoop(ts){if(!rp||!rp.playing)return;const dt=rp.last?Math.min(0.25,(ts-rp.last)/1000):0;rp.last=ts;
@@ -535,7 +549,7 @@ $('rpPlay').onclick=()=>rpPlay(!rp.playing);
 $('rpSpeed').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.speed=+b.dataset.v;rpSpeedSync()};
 $('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
 $('rpSeek').addEventListener('change',()=>{if(rp)rp.seeking=false});
-function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
+function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;shownBear=0;if(canRotate)map.setBearing(0);document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
 $('rpClose').onclick=endReplay;
 
 /* ---------- Поиск как в Google Maps: подсказки, список, карточка места ---------- */
