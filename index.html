@@ -440,7 +440,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.71 бета';
+const VERSION='0.72 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1897,9 +1897,11 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
   const [s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(13,[n0,w0]),[X1,Y1]=tXY(13,[s0,e0]),bq=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)bq.push([13,X,Y]);
   {const c=last&&last.ll[0]>s0&&last.ll[0]<n0&&last.ll[1]>w0&&last.ll[1]<e0?last.ll:[(s0+n0)/2,(w0+e0)/2],[cx,cy]=tXY(13,c);bq.sort((a,b)=>Math.hypot(a[1]-cx,a[2]-cy)-Math.hypot(b[1]-cx,b[2]-cy))}   // сначала — рядом с вами
   const nB=bq.length;let bDone=0,tDone=0,roadsLeft=3,detPer=0,detN=0,tEnd=0,lDone=0;
-  const addDetail=keys=>{const ix=rdIndex();let c=0;for(const key of keys){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x,y]=key.split('/').map(Number);
+  const dSeen=new Set();
+  const addDetail=keys=>{const ix=rdIndex();let c=0;for(const key of keys){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x0,y0]=key.split('/').map(Number);
+      for(let ox=-1;ox<=1;ox++)for(let oy=-1;oy<=1;oy++){const x=x0+ox,y=y0+oy,dk=x+'/'+y;if(dSeen.has(dk))continue;dSeen.add(dk);   // и соседние участки: дорога может пройти через участок без единой точки
       const b=rdBB(x,y);if(b[2]<s0||b[0]>n0||b[3]<w0||b[1]>e0)continue;
-      for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++){addT(zz,(x<<d)+i,(y<<d)+j);c++}}}detPer+=c;detN++};
+      for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++){addT(zz,(x<<d)+i,(y<<d)+j);c++}}}}detPer+=c;detN++};
   const hist=[];let netB=0,lastSp=0;           // скорость — по последним ~30 секундам
   const upd=()=>{const now=Date.now(),estT=Math.max(seen.size,tDone+(nB-bDone)*(detN?detPer/detN:0)),fr=bDone/nB,ft=Math.min(1,tDone/Math.max(1,estT)),nL=lDone+cq.length,fl=nL?lDone/nL:1,f=0.4*fr+0.45*ft+0.15*fl;
     hist.push([now,tDone,netB,bDone,lDone]);while(hist.length>2&&now-hist[0][0]>30000)hist.shift();const h0=hist[0],dt=(now-h0[0])/1000;
@@ -1972,11 +1974,12 @@ function renderSaved(){const el=$('savedList');if(!el)return;el.innerHTML=savedR
 function renderZones(){renderSaved();const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
   zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
     d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
-      `<button data-a="upd">${z.st==='ok'?'Обновить всё заново':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
+      `${z.st==='ok'?'<button data-a="fill">Докачать недостающее</button>':''}<button data-a="upd">${z.st==='ok'?'Обновить всё заново':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
     d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(d.querySelector('.zs'))d.querySelector('.zs').textContent=z.sp||'Скорость: измеряю…';if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
     d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
       if(a==='stop'&&zJob&&zJob.z===z)zJob.stop=true;
+      if(a==='fill'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';delete z.force;zSave();renderZones();zRun();return}
       if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить всё заново'){if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Скачать заново? Нажмите ещё раз';return}z.force=true}else if(e.target.textContent.startsWith('Скачать заново'))z.force=true;zSave();renderZones();zRun()}
       if(a==='del'){if(e.target.dataset.sure)zDelete(z);else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
     el.appendChild(d)})}
