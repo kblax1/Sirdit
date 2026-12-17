@@ -167,15 +167,19 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .chip2.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 #simBar{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(var(--bh,150px) + 8px);
   display:none;flex-direction:column;gap:6px;padding:8px}
-.simulating #simBar{display:flex}.simulating .locate,.simulating #navEnd{display:none!important}
+.simulating #simBar{display:flex}
+#simBar{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.simulating.simhid #simBar{display:none}
+#simFab{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(var(--bh,150px) + 10px);width:52px;height:52px;border-radius:50%;font-size:22px;display:none}
+.simulating.simhid #simFab{display:grid}.simulating .locate,.simulating #navEnd{display:none!important}
 .simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .simrow{display:flex;gap:6px;flex-wrap:wrap}.chip2.stop{color:var(--rec)}
 .simctl{display:flex;justify-content:space-between;gap:10px;align-items:center}
 .simdir,.simped{display:flex;gap:6px}
-.simdir button{width:48px;height:48px;border-radius:12px;background:var(--soft);font-size:18px;border:2px solid transparent;touch-action:manipulation}
+.simdir button{width:44px;height:44px;border-radius:12px;background:var(--soft);font-size:18px;border:2px solid transparent;touch-action:manipulation}
 .simdir button.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
 .simdir button:disabled{opacity:.3}
-.simped button{height:52px;padding:0 16px;border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
+.simped button{height:46px;padding:0 16px;border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
 #simGas{background:var(--accent);color:var(--accent-fg);min-width:78px}#simBrake{background:color-mix(in srgb,var(--rec) 18%,var(--panel));color:var(--rec)}
 #simGas:active{filter:brightness(1.15)}#simBrake:active{filter:brightness(1.1)}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
@@ -264,9 +268,10 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   </div>
   <span hidden id="rpTitle"></span><span hidden id="rpLegend"></span><div hidden id="rpSpeed"></div><div hidden id="rpView"></div>
 </div>
+<button class="card sq" id="simFab" aria-label="Показать управление имитацией">🎮</button>
 <div class="card" id="simBar">
   <div class="simtop"><span id="simInfo">Имитация</span></div>
-  <div class="simrow"><button class="chip2" id="simAuto">Авто-скорость</button><button class="chip2" id="simPilot">Автопилот</button><button class="chip2" id="simMult">1×</button><button class="chip2 stop" id="simStop">✕ Стоп</button></div>
+  <div class="simrow"><button class="chip2" id="simAuto">Авто-скорость</button><button class="chip2" id="simPilot">Автопилот</button><button class="chip2" id="simMult">1×</button><button class="chip2 stop" id="simStop">✕ Стоп</button><button class="chip2" id="simHide">▾ Скрыть</button></div>
   <div class="simctl"><div class="simdir"><button id="simL" aria-label="Налево">◀</button><button id="simS" aria-label="Прямо">▲</button><button id="simR" aria-label="Направо">▶</button></div>
     <div class="simped"><button id="simBrake">Тормоз</button><button id="simGas">Газ</button></div></div>
 </div>
@@ -357,7 +362,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.33 бета';
+const VERSION='0.34 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1163,7 +1168,7 @@ async function startSim(){if(!routeData){toast('Сначала постройт�
   for(const ce of cellsAround(st,3))loadSig(ce);
   sim={edge:sn.e,s:sn.s,v:0,mult:1,auto:LS.get('simAuto',true),pilot:LS.get('simPilot',false),choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
   const p=simPos();last={ll:p,t:Date.now()};heading=brg(sn.e.from.ll,sn.e.to.ll);
-  document.body.classList.add('simulating');simUI();startNav(false);sim.timer=setInterval(simTick,100)}
+  document.body.classList.add('simulating');simHidden(LS.get('simHidden',false));simUI();startNav(false);sim.timer=setInterval(simTick,100)}
 function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating');if(nav&&!s.finishing)endNav();
   lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
 function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode],e0=sim.edge,lim=simLimit(e0.hw);
@@ -1202,6 +1207,8 @@ $('simPilot').onclick=()=>{if(!sim)return;sim.pilot=!sim.pilot;LS.set('simPilot'
 $('simMult').onclick=()=>{if(!sim)return;const v=[1,2,4];sim.mult=v[(v.indexOf(sim.mult)+1)%v.length];simUI()};
 $('simStop').onclick=()=>{stopSim();if(routeData)showRoutePanel()};
 $('simBtn').onclick=startSim;
+function simHidden(h){document.body.classList.toggle('simhid',h);LS.set('simHidden',h)}
+$('simHide').onclick=()=>simHidden(true);$('simFab').onclick=()=>simHidden(false);
 addEventListener('keydown',e=>{if(!sim||e.target.tagName==='INPUT')return;const k=e.key;
   if(k==='ArrowUp'){sim.gas=true;e.preventDefault()}else if(k==='ArrowDown'){sim.brake=true;e.preventDefault()}
   else if(k==='ArrowLeft')sim.choice='L';else if(k==='ArrowRight')sim.choice='R';else if(k==='s')sim.choice='S'});
