@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.67 бета';
+const VERSION='0.68 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1194,8 +1194,11 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
   const bid=busyStart(navigator.onLine?'Строю маршрут':'Строю маршрут без интернета');let got=null,why='';
   try{if(navigator.onLine){try{got=await routeValhalla(from,to,head,{noAlt:!!opt.keepNav})}catch{try{got=await routeValhalla(from,to,head,{noAlt:true,plain:true})}catch{try{got=await routeOSRM(from,to,head)}catch{}}}}
     if(!got){try{got=await routeOffline(from,to,head)}catch(e){why=e&&e.message||''}}}finally{busyEnd(bid)}
-  if(!got){if(!opt.quiet)toast(why==='far'?'Без интернета так далеко маршрут не построить':navigator.onLine?'Не удалось построить маршрут':
-      'Нет интернета, а дорог здесь нет в памяти телефона. Заранее: ☰ → «Скачать этот район»',5000);return false}
+  if(!got){if(!opt.quiet)toast(navigator.onLine?'Не удалось построить маршрут':({far:'Без интернета так далеко маршрут не построить',
+      nostart:'Без интернета: рядом с началом пути нет скачанных дорог',nodest:'Без интернета: у точки назначения нет скачанных дорог — она за границей зоны?',
+      gap:'Без интернета: часть пути проходит вне скачанной зоны',noroute:'Без интернета не нашёл пути по скачанным дорогам'}[why]||
+      'Нет интернета, а дорог здесь нет в памяти телефона. Скачайте зону: ☰ → «Офлайн-карты»')+(why&&!['far','nostart','nodest','gap','noroute','nodata'].includes(why)?' ('+why+')':''),5500);
+    rawEv('offRouteFail',why);return false}
   try{routeData=got;
     const r={distance:routeData.dist,duration:routeData.dur};
     routeOpts=opt.keepNav?[routeData]:[routeData,...(routeData.alts||[])].filter((r,i,a)=>i===0||Math.abs(r.dist-a[0].dist)>30||Math.abs(r.dur-a[0].dur)>30);routeSel=0;
@@ -1496,21 +1499,20 @@ function offRate(m,av){const v=m==='bike'?S.pace/3.6:m==='foot'?1.33:0;         
   const F=OFF_F[m];return hw=>{let f=F[hw]??1.2;if(av.green&&/^(path|track|footway)$/.test(hw))f*=0.7;if(av.hwy&&/^(primary|trunk|secondary)/.test(hw))f*=2;return f/v}}
 function offMinRate(m){return m==='car'?1/(31*0.85):m==='bike'?0.6/(S.pace/3.6)/1.0:0.9/1.33}
 function offSnap(ll){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
-  for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.003||Math.abs(a.ll[1]-ll[1])>0.004)continue;
+  for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.007||Math.abs(a.ll[1]-ll[1])>0.009)continue;
     for(const e of a.e){const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
       let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;if(!best||d<best.d)best={d,e,s:t*e.len}}}
-  return best&&best.d<300?best:null}
+  return best&&best.d<700?best:null}
 const revOf=e=>e.to.e.find(x=>x.key===e.key&&x.to===e.from);
 function snapLL(sn){const e=sn.e,f=e.len?sn.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
 /* загрузить в память дороги прямоугольника (из телефона; с интернетом — докачать недостающее) */
 async function offEnsure(pts,bid){const m=S.mode;if(G.mode!==m||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=m}
-  let la0=90,la1=-90,lo0=180,lo1=-180;pts.forEach(p=>{la0=Math.min(la0,p[0]);la1=Math.max(la1,p[0]);lo0=Math.min(lo0,p[1]);lo1=Math.max(lo1,p[1])});
-  const span=hav([la0,lo0],[la1,lo1]),pad=Math.min(3000,Math.max(900,span*0.2)),dl=pad/111000,dn=pad/111000/Math.cos(la0*Math.PI/180);
-  const [x0,y0]=rdXY([la1+dl,lo0-dn]),[x1,y1]=rdXY([la0-dl,lo1+dn]),n=(x1-x0+1)*(y1-y0+1);if(n>1600)throw new Error('far');
-  const list=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)list.push([x,y]);let done=0,miss=[];
-  for(let i=0;i<list.length;i+=12){await Promise.all(list.slice(i,i+12).map(async([x,y])=>{if(!(await loadTileC(x,y,m,'cache')))miss.push([x,y])}));done=Math.min(list.length,i+12);busySet(bid,'Читаю дороги из памяти',done/list.length*0.5)}
-  if(miss.length&&navigator.onLine){const B=new Map();miss.forEach(([x,y])=>B.set((x>>2)+'/'+(y>>2),[x>>2,y>>2]));let k=0;
-    for(const [X,Y] of B.values()){busySet(bid,'Докачиваю дороги',0.5+0.2*k++/B.size);await loadBlock13(X,Y,'dl',true)}miss=miss.filter(([x,y])=>!G.tiles.has(`rd2:${x}/${y}`))}
+  for(let i=1;i<pts.length;i++)if(hav(pts[i-1],pts[i])>200000)throw new Error('far');
+  // в память — только окрестности начала, конца и промежуточных точек; остальное подгружается по ходу поиска
+  const list=[];pts.forEach(p=>{const [x,y]=rdXY(p);for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)list.push([x+dx,y+dy])});
+  let miss=[];for(let i=0;i<list.length;i+=10){await Promise.all(list.slice(i,i+10).map(async([x,y])=>{if(!(await loadTileC(x,y,m,'cache')))miss.push([x,y])}));busySet(bid,'Читаю дороги из памяти',0.1*i/list.length)}
+  if(miss.length&&navigator.onLine){const B=new Map();miss.forEach(([x,y])=>B.set((x>>2)+'/'+(y>>2),[x>>2,y>>2]));
+    for(const [X,Y] of B.values())await loadBlock13(X,Y,'dl',true);miss=miss.filter(([x,y])=>!G.tiles.has(`rd2:${x}/${y}`))}
   return{miss:miss.length,total:list.length}}
 /* одна часть пути A→B по графу G */
 async function offLeg(A,B,head,bid,frac0,frac1){const m=S.mode,av=S.avoid[m]||{},rate=offRate(m,av),hr=offMinRate(m);
@@ -1520,7 +1522,7 @@ async function offLeg(A,B,head,bid,frac0,frac1){const m=S.mode,av=S.avoid[m]||{}
   const g=new Map(),prev=new Map(),heap=[],goal=sb,BL=sb.e.to.ll;
   const push=(f,id)=>{heap.push([f,id]);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let k=i;if(l<heap.length&&heap[l][0]<heap[k][0])k=l;if(r<heap.length&&heap[r][0]<heap[k][0])k=r;if(k===i)break;[heap[k],heap[i]]=[heap[i],heap[k]];i=k}}return top};
-  const h=n=>hav(n.ll,BL)*hr;
+  const W=hav(A,B)>3000?2:1.25,h=n=>hav(n.ll,BL)*hr*W;                       // смелее к цели: в разы быстрее, путь почти тот же
   const seed=(e,part,pen)=>{const c=part*rate(e.hw)+pen;if(c<(g.get(e.to.id)??1e18)){g.set(e.to.id,c);prev.set(e.to.id,{e,part:true});push(c+h(e.to),e.to.id)}};
   const hp=(e)=>head!=null&&m==='car'&&Math.abs(angDiff(brg(e.from.ll,e.to.ll),head))>100?120:0;    // на машине — не разворачиваться на месте
   if(sa.e.ok)seed(sa.e,sa.e.len-sa.s,hp(sa.e));const ra=revOf(sa.e);if(ra&&ra.ok)seed(ra,sa.s,hp(ra));
@@ -1528,13 +1530,14 @@ async function offLeg(A,B,head,bid,frac0,frac1){const m=S.mode,av=S.avoid[m]||{}
   const tgt=new Map();if(sb.e.ok)tgt.set(sb.e.from.id,{e:sb.e,part:sb.s});const rb=revOf(sb.e);if(rb&&rb.ok)tgt.set(rb.from.id,{e:rb,part:sb.e.len-sb.s});
   // одно и то же ребро — прямо по нему
   let best=null;if(sa.e.key===sb.e.key){const fw=sb.s>=sa.s?sa.e:ra,ok=fw&&fw.ok;if(ok)best={c:Math.abs(sb.s-sa.s)*rate(sa.e.hw),direct:true}}
-  let n=0;const nodes=G.nodes;
+  let n=0,lazyMiss=0;const nodes=G.nodes,tried=new Set();
   while(heap.length){const [f,id]=pop();if(best&&f>=best.c)break;const gc=g.get(id);if(f-h(nodes.get(id))>gc+1e-6)continue;
     const t=tgt.get(id);if(t){const c=gc+t.part*rate(t.e.hw)+turnPen(prev.get(id).e,t.e);if(!best||c<best.c)best={c,end:id,last:t}}
     const nd=nodes.get(id),pe=prev.get(id).e;
+    {const [tx,ty]=rdXY(nd.ll),tk=tx+'/'+ty;if(!G.tiles.has('rd2:'+tk)&&!tried.has(tk)){tried.add(tk);if(!(await loadTileC(tx,ty,m,'cache')))lazyMiss++}}   // дороги этого участка — из памяти, когда поиск до него дошёл
     for(const e of nd.e){if(!e.ok)continue;const c=gc+e.len*rate(e.hw)+turnPen(pe,e);if(c<(g.get(e.to.id)??1e18)){g.set(e.to.id,c);prev.set(e.to.id,{e});push(c+h(e.to),e.to.id)}}
     if(++n%4000===0){busySet(bid,'Считаю маршрут',frac0+(frac1-frac0)*Math.min(0.95,1-h(nd)/Math.max(1,h(sa.e.from)||1)));await new Promise(r=>setTimeout(r,0))}}
-  if(!best)throw new Error('noroute');
+  if(!best)throw new Error(lazyMiss?'gap':'noroute');
   const pa=snapLL(sa),pb=snapLL(sb);
   if(best.direct)return{coords:[pa,pb],edges:[{e:sa.e,a:pa,b:pb}],cost:best.c};
   const chain=[];let id=best.end;while(true){const p=prev.get(id);chain.push(p.e);if(p.part)break;id=p.e.from.id}chain.reverse();
