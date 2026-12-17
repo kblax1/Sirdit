@@ -165,6 +165,19 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .chips2{display:flex;gap:8px;flex-wrap:wrap;padding-top:2px}
 .chip2{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;background:var(--panel)}
 .chip2.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+#simBar{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(var(--bh,150px) + 8px);
+  display:none;flex-direction:column;gap:6px;padding:8px}
+.simulating #simBar{display:flex}.simulating .locate,.simulating #navEnd{display:none!important}
+.simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.simrow{display:flex;gap:6px;flex-wrap:wrap}.chip2.stop{color:var(--rec)}
+.simctl{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.simdir,.simped{display:flex;gap:6px}
+.simdir button{width:48px;height:48px;border-radius:12px;background:var(--soft);font-size:18px;border:2px solid transparent;touch-action:manipulation}
+.simdir button.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+.simdir button:disabled{opacity:.3}
+.simped button{height:52px;padding:0 16px;border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
+#simGas{background:var(--accent);color:var(--accent-fg);min-width:78px}#simBrake{background:color-mix(in srgb,var(--rec) 18%,var(--panel));color:var(--rec)}
+#simGas:active{filter:brightness(1.15)}#simBrake:active{filter:brightness(1.1)}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -251,13 +264,19 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   </div>
   <span hidden id="rpTitle"></span><span hidden id="rpLegend"></span><div hidden id="rpSpeed"></div><div hidden id="rpView"></div>
 </div>
+<div class="card" id="simBar">
+  <div class="simtop"><span id="simInfo">Имитация</span></div>
+  <div class="simrow"><button class="chip2" id="simAuto">Авто-скорость</button><button class="chip2" id="simPilot">Автопилот</button><button class="chip2" id="simMult">1×</button><button class="chip2 stop" id="simStop">✕ Стоп</button></div>
+  <div class="simctl"><div class="simdir"><button id="simL" aria-label="Налево">◀</button><button id="simS" aria-label="Прямо">▲</button><button id="simR" aria-label="Направо">▶</button></div>
+    <div class="simped"><button id="simBrake">Тормоз</button><button id="simGas">Газ</button></div></div>
+</div>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="routePanel" hidden>
     <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeInfo"></small><small id="routeVia"></small></div>
       <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="routeWarn"></div>
-    <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
+    <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="simBtn">Имитация</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
     <div id="stepsList" hidden></div>
   </div>
   <div class="modes" id="modes">
@@ -338,7 +357,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.32 бета';
+const VERSION='0.33 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -405,7 +424,7 @@ function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v)}
 $('followBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…');return}setFollow(true);curZoomBand=null;placeMap(last.ll,lastKmh,false)};
 map.on('dragstart',()=>setFollow(false));
 function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
-function onPos(p){
+function onPos(p,fromSim){if(sim&&!fromSim)return;
   const ll=[p.coords.latitude,p.coords.longitude],acc=p.coords.accuracy,t=p.timestamp;
   let v=p.coords.speed;if((v==null||isNaN(v))&&last){const dt=(t-last.t)/1000;v=dt>0?hav(last.ll,ll)/dt:0}
   const kmh=Math.max(0,(v||0)*3.6);lastKmh=kmh;
@@ -496,7 +515,7 @@ function fmtT(s){s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%6
 function fmtD(m){return (m/1000*U().k).toFixed(2)}
 function tick(){}
 const MIN_TRIP={car:{m:500,s:60},bike:{m:300,s:60},foot:{m:200,s:60}};
-function startRec(){if(rec)return;rec={start:Date.now(),pts:[],dist:0,max:0,mode:S.mode,name:''}}
+function startRec(){if(rec||sim)return;rec={start:Date.now(),pts:[],dist:0,max:0,mode:S.mode,name:''}}
 function recPoint(ll,kmh,head){if(!rec)return;const pts=rec.pts,prev=pts[pts.length-1],t=Math.round((Date.now()-rec.start)/1000);
   const d=prev?hav(prev,ll):0,minStep={car:15,bike:6,foot:4}[rec.mode];
   if(!prev||d>minStep||(t-prev[2]>=20&&d>2)){pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6),t,Math.round(kmh)]);if(prev)rec.dist+=d}
@@ -1034,7 +1053,7 @@ $('navGo').onclick=()=>{if(!routeData)return;if(!last){toast('Жду сигна�
 function endNav(){if(rec&&nav)rec.navEnd=Math.round((Date.now()-rec.start)/1000);nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>finishNav(false);
-function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
+function finishNav(arrived){if(!nav)return;if(sim)sim.finishing=true;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
   lastTrip={dest,name:st.name,mode:st.mode};if(routeLine){map.removeLayer(routeLine);routeLine=null}$('routePanel').hidden=true;
   const dur=(now-st.t0)/1000,avg=dur>5?st.driven/dur*3.6:0,k=U().k,diff=dur-st.planDur;
   $('sumTitle').textContent=arrived?'Вы прибыли':'Поездка завершена';
@@ -1048,6 +1067,7 @@ function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=D
     row('Перестроений',String(st.reroutes),st.reroutes?'маршрут строился заново':'ни разу не сбились')+
     row(arrived?'Прибыли в':'Остановились в',new Date(now).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),'');
   $('sumReplay').hidden=true;recP.then(t=>{if(t){lastSaved=t;$('sumReplay').hidden=false}});
+  if(sim){stopSim();$('sumTitle').textContent=(arrived?'Вы прибыли':'Поездка завершена')+' (имитация)'}
   openSheet('tripSum',false)}
 async function redoTrip(){if(!lastTrip)return;closeAll();if(S.mode!==lastTrip.mode)setMode(lastTrip.mode);routeName=lastTrip.name;
   toast('Строю маршрут заново…');const ok=await makeRoute(lastTrip.dest);if(ok){$('toast').hidden=true;startNav(false)}}
@@ -1079,6 +1099,113 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={c
   const far=S.mode==='car'?(kmh>70?1000:400):150,near=S.mode==='car'?(kmh>70?250:80):30;
   if(dTo<=near&&!nav.spoken[i+'n']){nav.spoken[i+'n']=nav.spoken[i+'f']=1;speak(st.verbal||stepText(st))}
   else if(dTo<=far&&dTo>near*1.8&&!nav.spoken[i+'f']){nav.spoken[i+'f']=1;speak('Через '+sayDist(dTo)+' '+lc1(st.verbal||stepText(st)))}}
+
+
+/* ---------- Имитация езды: игра на настоящих дорогах OSM ---------- */
+let sim=null;
+const G={nodes:new Map(),tiles:new Set(),loading:new Map(),mode:null};
+const SIMZ=14,SIM_HW={car:'motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street',
+  bike:'trunk|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|cycleway|path|track',
+  foot:'primary|secondary|tertiary|unclassified|residential|living_street|service|footway|path|pedestrian|steps|track|cycleway'};
+const SIMP={car:{acc:2.6,brk:4,hard:7,turn:7},bike:{acc:0.9,brk:2,hard:4,turn:3.5},foot:{acc:0.8,brk:1.5,hard:3,turn:1.3}};
+const LIM={motorway:29,motorway_link:15,trunk:25,trunk_link:14,primary:19.4,primary_link:12,secondary:16.7,secondary_link:11,tertiary:13.9,tertiary_link:10,
+  unclassified:12.5,residential:11.1,living_street:5.5,service:6};
+function simLimit(hw){if(G.mode==='foot')return sim&&sim.gas?2.8:1.4;if(G.mode==='bike'){const v=S.pace/3.6*1.15;return /path|track/.test(hw)?v*0.8:v}return LIM[hw]||11}
+function tileXY(ll){const n=2**SIMZ,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
+function tileBB(x,y){const n=2**SIMZ,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};return[lat(y+1),lon(x),lat(y),lon(x+1)]}
+function addWay(w){const ids=w.nodes,geo=w.geometry;if(!ids||!geo||ids.length!==geo.length)return;const t=w.tags||{},hw=t.highway;
+  let ow=0;if(G.mode!=='foot'){if(/^(yes|1|true)$/.test(t.oneway)||hw==='motorway'||hw==='motorway_link'||t.junction==='roundabout')ow=1;else if(t.oneway==='-1')ow=-1;
+    if(G.mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}
+  for(let i=0;i<ids.length;i++)if(!G.nodes.has(ids[i]))G.nodes.set(ids[i],{id:ids[i],ll:[geo[i].lat,geo[i].lon],e:[]});
+  for(let i=0;i<ids.length-1;i++){const a=G.nodes.get(ids[i]),b=G.nodes.get(ids[i+1]),key=w.id+':'+i;if(a===b||a.e.some(x=>x.key===key))continue;
+    const len=hav(a.ll,b.ll),name=t.name||t.ref||'';
+    a.e.push({key,from:a,to:b,len,hw,name,ok:ow!==-1});b.e.push({key,from:b,to:a,len,hw,name,ok:ow!==1})}}
+async function loadTile(x,y,prio){const k=x+'/'+y;if(G.tiles.has(k))return true;if(G.loading.has(k))return G.loading.get(k);
+  const bb=tileBB(x,y).map(v=>v.toFixed(5)).join(',');
+  const pr=(async()=>{const q=`[out:json][timeout:30];way["highway"~"^(${SIM_HW[G.mode]})$"](${bb});out body geom qt;`;
+    const js=await (prio?overpass(q):overpassBg(q));if(!js)return false;js.elements.forEach(addWay);G.tiles.add(k);return true})();
+  G.loading.set(k,pr);const ok=await pr;G.loading.delete(k);return ok}
+function ensureTiles(ll,prio){const [x,y]=tileXY(ll);const c=loadTile(x,y,prio);
+  for(const dx of[-1,0,1])for(const dy of[-1,0,1])if(dx||dy)loadTile(x+dx,y+dy,false);return c}
+/* куда ведёт ребро дальше (~30 м по продолжению) — для угла поворота */
+function walkAhead(e,m){let cur=e,acc=e.len,n=0;while(acc<m&&n<40){const nx=cur.to.e.filter(x=>x.key!==cur.key);if(nx.length!==1)break;cur=nx[0];acc+=cur.len;n++}return cur.to.ll}
+function cands(B,inE){return B.e.filter(x=>x.ok&&x.key!==inE.key)}
+function choose(B,inE,consume){const c=cands(B,inE);
+  if(!c.length){const back=B.e.find(x=>x.key===inE.key);return back?{e:back,ang:180,kind:'u'}:null}
+  const hin=brg(inE.from.ll,inE.to.ll),opts=c.map(e=>({e,ang:angDiff(brg(B.ll,walkAhead(e,30)),hin)}));
+  if(c.length===1&&B.e.length<=2)return{...opts[0],kind:'cont'};
+  let pick=null;const ch=sim.choice;
+  if(ch==='L')pick=opts.filter(o=>o.ang<-25).sort((a,b)=>Math.abs(a.ang+90)-Math.abs(b.ang+90))[0];
+  if(ch==='R')pick=opts.filter(o=>o.ang>25).sort((a,b)=>Math.abs(a.ang-90)-Math.abs(b.ang-90))[0];
+  if(ch==='S')pick=opts.filter(o=>Math.abs(o.ang)<35).sort((a,b)=>Math.abs(a.ang)-Math.abs(b.ang))[0];
+  if(!pick&&sim.pilot&&nav)pick=opts.map(o=>({...o,rd:projectOnRoute(walkAhead(o.e,30),nav,true).d})).sort((a,b)=>a.rd-b.rd)[0];
+  if(!pick){pick=opts.filter(o=>Math.abs(o.ang)<35).sort((a,b)=>Math.abs(a.ang)-Math.abs(b.ang))[0];      // прямо
+    if(!pick){const side=sim.alt,R=opts.filter(o=>o.ang>0).sort((a,b)=>Math.abs(a.ang-90)-Math.abs(b.ang-90))[0],Lf=opts.filter(o=>o.ang<0).sort((a,b)=>Math.abs(a.ang+90)-Math.abs(b.ang+90))[0];
+      pick=side==='right'?(R||Lf):(Lf||R);if(consume)sim.alt=side==='right'?'left':'right'}}        // нет прямой — по очереди направо/налево
+  if(consume&&ch)sim.choice=null;return{...pick,kind:'x',opts}}
+function simAhead(){let e=sim.edge,d=e.len-sim.s,n=0;
+  while(d<600&&n<300){const B=e.to,c=cands(B,e);if(c.length!==1||B.e.length>2)return{d,node:B,inE:e,p:choose(B,e,false)};e=c[0];d+=e.len;n++}
+  return{d,node:null}}
+function signNear(ll){const d=sigCells.get(cellOf(ll[0],ll[1]).join('/'));if(!d)return null;
+  for(const p of d)if((p[2]==='s'||p[2]==='t')&&Math.abs(p[0]-ll[0])<0.00016&&Math.abs(p[1]-ll[1])<0.0002)return p[2];return null}
+function simPos(){const e=sim.edge,f=e.len?sim.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
+function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
+  for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.004||Math.abs(a.ll[1]-ll[1])>0.005)continue;
+    for(const e of a.e){if(!e.ok)continue;const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+      let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;
+      const score=d+(dir!=null?Math.abs(angDiff(brg(a.ll,e.to.ll),dir))*0.4:0);if(!best||score<best.score)best={score,d,e,s:t*e.len}}}
+  return best&&best.d<250?best:null}
+async function startSim(){if(!routeData){toast('Сначала постройте маршрут');return}if(!navigator.onLine){toast('Для загрузки дорог нужен интернет');return}
+  if(sim)stopSim();if(G.mode!==S.mode){G.nodes.clear();G.tiles.clear();G.mode=S.mode}
+  const c=routeData.coords,st=c[0];let k=1;while(k<c.length-1&&hav(st,c[k])<40)k++;const dir=brg(st,c[k]);   // направление первых ~40 м маршрута
+  toast('Загружаю дороги вокруг…',20000);const ok=await ensureTiles(st,true);
+  const sn=ok&&snapTo(st,dir);if(!sn){toast('Не удалось загрузить дороги. Попробуйте ещё раз.');return}$('toast').hidden=true;
+  for(const ce of cellsAround(st,3))loadSig(ce);
+  sim={edge:sn.e,s:sn.s,v:0,mult:1,auto:LS.get('simAuto',true),pilot:LS.get('simPilot',false),choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
+  const p=simPos();last={ll:p,t:Date.now()};heading=brg(sn.e.from.ll,sn.e.to.ll);
+  document.body.classList.add('simulating');simUI();startNav(false);sim.timer=setInterval(simTick,100)}
+function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating');if(nav&&!s.finishing)endNav();
+  lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
+function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode],e0=sim.edge,lim=simLimit(e0.hw);
+  const ah=simAhead();let target=sim.auto?lim:null;
+  if(ah.node){const pk=ah.p;let vt=lim;if(!pk||pk.kind==='u')vt=0.8;else if(Math.abs(pk.ang)>35)vt=Math.min(vt,P.turn);
+    const sg=G.mode!=='foot'&&!sim.passed.has(ah.node.id)?signNear(ah.node.ll):null;if(sg)vt=0;
+    if(sim.auto&&vt<sim.v){const need=(sim.v*sim.v-vt*vt)/(2*P.brk);if(ah.d<=need+4)target=Math.min(target,vt)}
+    if(sg&&sim.auto&&ah.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ah.node.id);
+      sim.waitUntil=now+(sg==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}
+  if(sim.waitUntil){if(now<sim.waitUntil)sim.v=0;else sim.waitUntil=0}
+  if(!sim.waitUntil){
+    if(sim.gas)sim.v+=P.acc*dt;else if(sim.brake)sim.v-=P.hard*dt;
+    else if(target!=null){if(sim.v<target)sim.v=Math.min(target,sim.v+P.acc*dt);else sim.v=Math.max(target,sim.v-P.brk*dt)}else sim.v-=0.4*dt;
+    sim.v=Math.max(0,Math.min(sim.v,lim*1.3));
+    let rem=sim.v*dt,guard=0;
+    while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
+      rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;if(pk.kind!=='cont')ensureTiles(B.ll,false)}}
+  const p=simPos(),kmh=sim.v*3.6;heading=brg(sim.edge.from.ll,sim.edge.to.ll);moving=kmh>1||driving;lastKmh=kmh;
+  if(!map.hasLayer(me))me.addTo(map);me.setLatLng(p);setArrow();if(driving&&headUp)rotateTo(-heading);if(follow)placeMap(p,kmh,false);
+  const v=kmh*U().k;$('spd').textContent=v<1?'0':v.toFixed(v<10?1:0);
+  if(now-sim.lastGps>=1000){sim.lastGps=now;onPos({coords:{latitude:p[0],longitude:p[1],accuracy:5,speed:sim.v,heading},timestamp:now},true)}
+  if(++sim.tick%3===0)simInfo(ah)}
+function simInfo(ah){const nm=ah.node&&ah.p;let t='Прямая дорога';
+  if(ah.node){const k=!nm?'стоп':nm.kind==='u'?'разворот':Math.abs(nm.ang)<35?'прямо':nm.ang>0?'направо':'налево';
+    t=(ah.inE&&cands(ah.node,ah.inE).length?'Перекрёсток':'Тупик')+' через '+fmtDist(ah.d)+' → '+k+(sim.choice?' (ваш выбор)':sim.pilot&&nav?' (автопилот)':'')}
+  if(sim.waitUntil)t='Стою у знака / светофора…';$('simInfo').textContent=t;
+  const o=(ah.p&&ah.p.opts)||[];$('simL').disabled=!o.some(x=>x.ang<-25);$('simR').disabled=!o.some(x=>x.ang>25);$('simS').disabled=!o.some(x=>Math.abs(x.ang)<35);
+  ['L','S','R'].forEach(k=>$('sim'+k).classList.toggle('on',sim.choice===k))}
+function simUI(){$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
+['L','S','R'].forEach(k=>$('sim'+k).onclick=()=>{if(!sim)return;sim.choice=sim.choice===k?null:k;simInfo(simAhead())});
+const hold=(id,key)=>{const b=$(id),on=v=>e=>{if(sim){sim[key]=v;if(v)e.preventDefault()}};
+  b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,on(false)))};
+hold('simGas','gas');hold('simBrake','brake');
+$('simAuto').onclick=()=>{if(!sim)return;sim.auto=!sim.auto;LS.set('simAuto',sim.auto);simUI()};
+$('simPilot').onclick=()=>{if(!sim)return;sim.pilot=!sim.pilot;LS.set('simPilot',sim.pilot);simUI()};
+$('simMult').onclick=()=>{if(!sim)return;const v=[1,2,4];sim.mult=v[(v.indexOf(sim.mult)+1)%v.length];simUI()};
+$('simStop').onclick=()=>{stopSim();if(routeData)showRoutePanel()};
+$('simBtn').onclick=startSim;
+addEventListener('keydown',e=>{if(!sim||e.target.tagName==='INPUT')return;const k=e.key;
+  if(k==='ArrowUp'){sim.gas=true;e.preventDefault()}else if(k==='ArrowDown'){sim.brake=true;e.preventDefault()}
+  else if(k==='ArrowLeft')sim.choice='L';else if(k==='ArrowRight')sim.choice='R';else if(k==='s')sim.choice='S'});
+addEventListener('keyup',e=>{if(!sim)return;if(e.key==='ArrowUp')sim.gas=false;if(e.key==='ArrowDown')sim.brake=false});
 
 /* ---------- Слой велодорожек и троп поверх общей карты (хранится офлайн) ---------- */
 const OV={c:{color:'#12a150',weight:4},l:{color:'#f08a24',weight:3},s:{color:'#f08a24',weight:3,dashArray:'4 5'},
