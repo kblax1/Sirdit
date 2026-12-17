@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.62 бета';
+const VERSION='0.63 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1860,7 +1860,9 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       else fail++;bDone++;upd()}roadsLeft--};
   const tileW=async()=>{while(live()){const k=tq.shift();if(!k){if(roadsLeft<=0)break;await sleep(400);continue}
       const [zz,x,y]=k.split('/').map(Number),u=L.Util.template(tpl,{s:'abc'[(x+y)%3],z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
-      try{if(z.force&&cache)await cache.delete(key);const hit=cache&&!z.force&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else{if(!navigator.serviceWorker?.controller&&cache)await cache.put(key,r.clone());const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
+      try{if(z.force&&cache){const ru=u+'?r='+z.t,r=await fetch(ru,{mode:'cors'});                       // «Обновить»: старая плитка заменяется только когда новая уже скачалась
+        if(r.ok){await cache.put(key,r.clone());cache.delete(tKey(ru)).catch(()=>{});const nb=+r.headers.get('content-length')||12000;z.bytes=(z.bytes||0)+nb;netB+=nb}else fail++;if(!(++tDone%15))upd();continue}
+      const hit=cache&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else{if(!navigator.serviceWorker?.controller&&cache)await cache.put(key,r.clone());const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
       if(!(++tDone%15))upd()}};
   const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]}),cq=cells.length<=120?[...cells]:[];
   const layerW=async()=>{while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++}};   // велодорожки, знаки, улицы — параллельно
@@ -1885,7 +1887,8 @@ async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(
   const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
   zTiles(z.bb,z.zmax,(zz,x,y)=>{const n=2**zz,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));if(!zInOther(z,[lat,lon]))dels.push(L.Util.template(tpl,{s:'a',z:zz,x,y}).replace(/\/\/[abcd]\./,'//'))});
   for(const u of dels){try{await cache.delete(u)}catch{}}
-  const ix=rdIndex();zRoadKeys(z.bb).forEach(k=>{const e=ix['rd2:'+k];if(!e)return;const [x,y]=k.split('/').map(Number),b=rdBB(x,y);if(!zInOther(z,[(b[0]+b[2])/2,(b[1]+b[3])/2]))delete e.p});rdIxSave();
+  const ix=rdIndex(),[s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(13,[n0,w0]),[X1,Y1]=tXY(13,[s0,e0]),bk=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)for(let i=0;i<4;i++)for(let j=0;j<4;j++)bk.push((X*4+i)+'/'+(Y*4+j));   // и края кусков дорог за рамкой
+  bk.forEach(k=>{const e=ix['rd2:'+k];if(!e)return;const [x,y]=k.split('/').map(Number),b=rdBB(x,y);if(!zInOther(z,[(b[0]+b[2])/2,(b[1]+b[3])/2]))delete e.p});rdIxSave();
   await rdPrune();storageInfo();toast('Зона удалена')}
 function zRowUpd(z,txt){if(!$('settings').hidden&&Date.now()-storeT>5000){storeT=Date.now();storeCard()}if(txt)z.txt=txt;const el=document.querySelector(`.zone[data-id="${z.id}"]`);if(!el)return;const p=el.querySelector('.zp i');if(p)p.style.width=Math.round(z.p*100)+'%';
   const m=el.querySelector('.zm');if(m)m.textContent=zMeta(z);const sp=el.querySelector('.zs');if(sp)sp.textContent=z.sp||'Скорость: измеряю…'}
@@ -1895,12 +1898,12 @@ function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'
 function renderZones(){const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
   zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
     d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
-      `<button data-a="upd">${z.st==='ok'?'Обновить':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
+      `<button data-a="upd">${z.st==='ok'?'Обновить всё заново':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
     d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(d.querySelector('.zs'))d.querySelector('.zs').textContent=z.sp||'Скорость: измеряю…';if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
     d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
       if(a==='stop'&&zJob&&zJob.z===z)zJob.stop=true;
-      if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить')z.force=true;zSave();renderZones();zRun()}
+      if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить всё заново'){if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Скачать заново? Нажмите ещё раз';return}z.force=true}else if(e.target.textContent.startsWith('Скачать заново'))z.force=true;zSave();renderZones();zRun()}
       if(a==='del'){if(e.target.dataset.sure)zDelete(z);else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
     el.appendChild(d)})}
 /* незавершённые после перезапуска — продолжить */
