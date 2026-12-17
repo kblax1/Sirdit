@@ -1,5 +1,5 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.65';
+const VERSION = 'sirdit-app-0.66';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -57,11 +57,15 @@ self.addEventListener('fetch', e => {
       const key = tileKey(url);
       const hit = await cache.match(key);
       if (hit) return hit;
+      const tell = n => { if (e.clientId) self.clients.get(e.clientId).then(c => c && c.postMessage({ t: 'net', n })).catch(() => {}); };
+      tell(1);   // карта сейчас качается из интернета — приложение покажет плашку
       try {
         const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
         if (res.ok) cache.put(key, res.clone());   // каждая просмотренная плитка остаётся на телефоне
+        tell(-1);
         return res;
       } catch {
+        tell(-1);
         try { return await fetch(req); } catch {}
         return (await parentTile(cache, url)) || new Response('', { status: 504 });
       }

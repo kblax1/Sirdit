@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.65 бета';
+const VERSION='0.66 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -486,24 +486,28 @@ async function offlineTile(url){try{const c=await caches.open('sirdit-tiles');co
       return await new Promise(r=>cv.toBlob(b=>r(b?URL.createObjectURL(b):null)))}}catch{}return null}
 /* плитка: сначала из памяти телефона (скачанные зоны и просмотренное) — без сети; внутри зоны крупнее её подробности — увеличиваем из памяти;
    из интернета — только то, чего в памяти нет (и только тогда плашка «Карта») */
-let tCacheP=null,netTiles=0,netBusy=0;const tCache=()=>tCacheP||(tCacheP=caches.open('sirdit-tiles').catch(()=>null));
-function netTile(d){netTiles=Math.max(0,netTiles+d);if(netTiles&&!netBusy)netBusy=busyStart('Карта из интернета');else if(!netTiles&&netBusy){busyEnd(netBusy);netBusy=0}}
-function zoneMaxAt(z,x,y){const n=2**z,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));let m=0;
-  for(const q of zones)if((q.st==='ok'||q.st==='part')&&lat>=q.bb[0]&&lat<=q.bb[2]&&lon>=q.bb[1]&&lon<=q.bb[3])m=Math.max(m,q.zmax);return m}
+let netBusy=0,netT=0,netN=0;
+/* служба офлайна сообщает, когда плитки реально качаются из интернета — только тогда плашка */
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{const d=e.data||{};if(d.t!=='net')return;
+  netN=Math.max(0,netN+d.n);clearTimeout(netT);if(netN>0){if(!netBusy)netT=setTimeout(()=>{if(netN>0&&!netBusy)netBusy=busyStart('Карта из интернета')},300)}else netT=setTimeout(()=>{if(netBusy){busyEnd(netBusy);netBusy=0}},400)});
+function zoneMaxAt(z,x,y){const n=2**z,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));return zoneMaxLL(lat,lon)}
+function zoneMaxLL(lat,lon){let m=0;try{for(const q of zones)if((q.st==='ok'||q.st==='part')&&lat>=q.bb[0]&&lat<=q.bb[2]&&lon>=q.bb[1]&&lon<=q.bb[3])m=Math.max(m,q.zmax)}catch{}return m}
+/* внутри скачанной зоны: подробнее её — просто растягиваем скачанные плитки (как делает сама карта), без интернета и без нагрузки */
+let nativeZ=null;function fitNative(){if(!tiles||!tiles.options)return;const c=map.getCenter(),zm=zoneMaxLL(c.lat,c.lng),def=STYLES[curStyle].max,v=zm&&zm<def?zm:def;
+  if(v!==tiles.options.maxNativeZoom){tiles.options.maxNativeZoom=v;nativeZ=v;if(tiles.redraw)tiles.redraw()}}
+map.on('moveend',()=>{clearTimeout(fitNative.t);fitNative.t=setTimeout(fitNative,300)});
+/* без сети и без службы офлайна — плитка из памяти напрямую (запасной путь, только при ошибке) */
 const OffTile=L.TileLayer&&L.TileLayer.extend?L.TileLayer.extend({createTile(coords,done){const img=document.createElement('img');img.alt='';img.setAttribute('role','presentation');
-  const url=this.getTileUrl(coords);let tried=false,net=false;
-  img.onload=()=>{if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src);if(net){net=false;netTile(-1)}done(null,img)};
-  img.onerror=async()=>{if(net){net=false;netTile(-1)}if(tried){done(new Error('tile'),img);return}tried=true;const src=await offlineTile(url);if(src)img.src=src;else done(new Error('tile'),img)};
-  (async()=>{try{const c=await tCache(),hit=c&&await c.match(tKey(url));if(hit){img.src=URL.createObjectURL(await hit.blob());return}
-      const zm=zoneMaxAt(coords.z,coords.x,coords.y);if(zm&&coords.z>zm){const src=await offlineTile(url);if(src){tried=true;img.src=src;return}}}catch{}
-    net=true;netTile(1);img.src=url})();
-  return img}}):null;
+  const url=this.getTileUrl(coords);let tried=false;
+  img.onload=()=>{if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src);done(null,img)};
+  img.onerror=async()=>{if(tried){done(new Error('tile'),img);return}tried=true;const src=await offlineTile(url);if(src)img.src=src;else done(new Error('tile'),img)};
+  img.src=url;return img}}):null;
 function applyStyle(){const k=styleKey();if(k===curStyle)return;curStyle=k;const s=STYLES[k];
   if(tiles)map.removeLayer(tiles);
   map.getContainer().classList.toggle('night',!!s.night);
   if(tileBusy){busyEnd(tileBusy);tileBusy=0}
-  tiles=(OffTile?new OffTile(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}):L.tileLayer(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false})).addTo(map);
-  tiles.bringToBack()}
+  tiles=(OffTile?new OffTile(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:2,updateWhenIdle:true,detectRetina:false}):L.tileLayer(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false})).addTo(map);
+  tiles.bringToBack();setTimeout(fitNative,0)}
 function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';
   $('themeColor').content=d?'#0e1318':'#ffffff';applyStyle()}
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',applyTheme);
