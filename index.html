@@ -49,6 +49,12 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sq{width:48px;height:48px;display:grid;place-items:center;flex:none}
 #devRecBtn{position:relative}#devRecBtn .rd{fill:#e0393e;stroke:none}#devRecBtn.rec{background:#e0393e;color:#fff}#devRecBtn.rec .rd{fill:#fff;animation:recp 1.2s infinite}
 @keyframes recp{50%{opacity:.25}}#recTime{position:absolute;left:0;right:0;bottom:2px;font-size:9px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}#devRecBtn.rec svg{margin-top:-8px}
+#busy{position:absolute;z-index:960;left:50%;top:70px;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:86%;background:var(--panel);color:var(--fg);
+  border-radius:999px;padding:6px 12px 8px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.22);overflow:hidden;pointer-events:none;white-space:nowrap}
+#busy.on{display:flex}#busy .sp{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}#busyTxt{overflow:hidden;text-overflow:ellipsis}
+#busy .bb{position:absolute;left:0;right:0;bottom:0;height:3px;background:color-mix(in srgb,var(--accent) 15%,transparent)}#busyBar{height:100%;background:var(--accent);width:35%;transition:width .3s}
+#busy:not(.det) #busyBar{animation:slide 1.2s ease-in-out infinite}@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
 #navSetBtn{display:none}.navigating #navSetBtn,.driving #navSetBtn{display:grid}.navigating #tripsBtn,.navigating .navhide{display:none!important}
 .navnote{display:none;font-size:13px;color:var(--accent);background:var(--soft);border-radius:10px;padding:8px 10px}.navigating .navnote{display:block}
 #results{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 64px);
@@ -358,6 +364,10 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
         <div class="seg" id="zoomSeg" style="flex:1"><button data-v="14">Обзор</button><button data-v="15">Город</button><button data-v="16">Улицы</button></div></div>
       <div class="bar" id="dlBar" hidden><i></i></div>
       <div class="row"><button class="btn" id="dlBtn">Скачать этот район</button><button class="btn danger" id="clearTiles">Удалить карты</button></div>
+      <div class="note">Вместе с картой скачиваются дороги — по ним маршруты строятся и без интернета.</div>
+      <div class="label" style="margin-top:8px">Вдоль построенного маршрута</div>
+      <div class="seg" id="corrSeg"><button data-v="1">Сохранять карту и дороги</button><button data-v="0">Не сохранять</button></div>
+      <div class="note">Чтобы без связи в дороге карта не пустела и маршрут перестраивался. Примерно 2–4 МБ на 10 км.</div>
       <div class="row"><span class="note">Место под дороги для имитации:</span>
         <div class="seg" id="rdSeg" style="flex:1"><button data-v="25">25 МБ</button><button data-v="100">100 МБ</button><button data-v="250">250 МБ</button></div></div>
       <div class="row"><button class="btn ghost" id="clearRoads" hidden>Очистить дороги для имитации</button></div>
@@ -402,8 +412,9 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
+<div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.51 бета';
+const VERSION='0.52 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -441,10 +452,16 @@ map.attributionControl.setPrefix('');
 let tiles=null,curStyle=null;
 function isDark(){return S.theme==='dark'||(S.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
 function styleKey(){if(S.style!=='auto')return S.style;return isDark()?'dark':'light'}
+let tileBusy=0;
+/* без интернета: крупнее 17 плиток обычно нет — растягиваем 17-ю, чтобы карта не была пустой */
+addEventListener('offline',()=>{if(tiles){tiles.options.maxNativeZoom=Math.min(STYLES[curStyle].max,17);tiles.redraw&&tiles.redraw()}});
+addEventListener('online',()=>{if(tiles){tiles.options.maxNativeZoom=STYLES[curStyle].max;tiles.redraw&&tiles.redraw()}});
 function applyStyle(){const k=styleKey();if(k===curStyle)return;curStyle=k;const s=STYLES[k];
   if(tiles)map.removeLayer(tiles);
   map.getContainer().classList.toggle('night',!!s.night);
-  tiles=L.tileLayer(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
+  if(tileBusy){busyEnd(tileBusy);tileBusy=0}
+  tiles=L.tileLayer(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:navigator.onLine?s.max:Math.min(s.max,17),attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
+  if(tiles.on)tiles.on('loading',()=>{if(!tileBusy)tileBusy=busyStart('Карта')}).on('load',()=>{busyEnd(tileBusy);tileBusy=0});
   tiles.bringToBack()}
 function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';
   $('themeColor').content=d?'#0e1318':'#ffffff';applyStyle()}
@@ -814,17 +831,31 @@ const CUISINE={american:'американская',mexican:'мексиканск
   french:'французская',vegetarian:'вегетарианская',vegan:'веганская',asian:'азиатская',tex_mex:'техмекс',taco:'тако',noodle:'лапша',ramen:'рамен',bagel:'бейглы',
   diner:'дайнер',regional:'местная',bakery:'выпечка',juice:'соки',tea:'чай',hawaiian:'гавайская',pho:'фо',kebab:'кебаб',fish_and_chips:'фиш-энд-чипс'};
 const cuisineRu=c=>c?c.split(/[;,]/).map(x=>CUISINE[x.trim().toLowerCase()]||x.trim().replace(/_/g,' ')).slice(0,3).join(', '):'';
-async function getJSON(url,opt,ms=25000){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);
-  try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+/* ---------- Индикатор загрузки: что сейчас качается или считается (показывается, если дольше полсекунды) ---------- */
+const busyM=new Map();let busyShowT=0,busySeq=0;
+function busyStart(label,frac){const id=++busySeq;busyM.set(id,{label,frac:frac??null});busyUI();return id}
+function busySet(id,label,frac){const b=busyM.get(id);if(!b)return;if(label!=null)b.label=label;b.frac=frac??null;busyUI()}
+function busyEnd(id){if(busyM.delete(id))busyUI()}
+function busyLabel(u){return /valhalla|routing\.openstreetmap/.test(u)?'Строю маршрут':/photon|nominatim/.test(u)?'Ищу':'Загрузка'}
+function busyUI(){const el=document.getElementById('busy');if(!el)return;if(!busyM.size){el.classList.remove('on');clearTimeout(busyShowT);busyShowT=0;return}
+  const arr=[...busyM.values()],b=arr.find(x=>x.frac!=null)||arr[arr.length-1],more=new Set(arr.map(x=>x.label)).size-1;
+  $('busyTxt').textContent=b.label+(b.frac!=null?' · '+Math.round(b.frac*100)+'%':'…')+(more>0?'  +'+more:'');
+  $('busyBar').style.width=b.frac!=null?Math.max(3,b.frac*100)+'%':'35%';el.classList.toggle('det',b.frac!=null);
+  if(el.classList.contains('on'))busyPos();else if(!busyShowT)busyShowT=setTimeout(()=>{busyShowT=0;if(busyM.size){busyPos();el.classList.add('on')}},500)}
+function busyPos(){const el=$('busy'),tops=[$('navTop'),$('driveTop'),document.querySelector('.top')].filter(e=>e&&e.offsetParent);
+  const y=tops.length?Math.max(...tops.map(e=>e.getBoundingClientRect().bottom)):40;el.style.top=(y+8)+'px'}
+async function getJSON(url,opt,ms=25000,label){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms),bid=busyStart(label||busyLabel(url));
+  try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t);busyEnd(bid)}}
 const OP_EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let opBusy=0,opPrio=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function overpassRaw(q,ms,rounds=2){for(let round=0;round<rounds;round++){for(const ep of OP_EPS){
-    try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})},ms)}catch{}}
+function opLabel(q){return /traffic_signals|"stop"/.test(q)?'Знаки и светофоры':/out body geom/.test(q)?'Дороги':/cycleway|path|footway/.test(q)?'Дорожки и тропы':'Данные карты'}
+async function overpassRaw(q,ms,rounds=2,label){for(let round=0;round<rounds;round++){for(const ep of OP_EPS){
+    try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})},ms,label||opLabel(q))}catch{}}
   if(round<rounds-1)await sleep(2500)}return null}
 /* фон (тропы, дорожки) — по одному и только когда пользователь ничего не ищет */
-async function overpassBg(q){while(opPrio||opBusy)await sleep(400);opBusy++;try{return await overpassRaw(q,45000)}finally{opBusy--}}
+async function overpassBg(q,label){while(opPrio||opBusy)await sleep(400);opBusy++;try{return await overpassRaw(q,45000,2,label)}finally{opBusy--}}
 /* поиск пользователя — сразу, фоновые запросы ждут */
-async function overpass(q){opPrio++;try{return await overpassRaw(q,25000)}finally{opPrio--}}
+async function overpass(q,label){opPrio++;try{return await overpassRaw(q,25000,2,label||(/out body geom/.test(q)?'Дороги':'Ищу места'))}finally{opPrio--}}
 function fromOverpass(e,fallback){const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll)return null;
   const k=['shop','amenity','tourism','leisure'].find(x=>t[x]);
   return{ll,name:t.name||t.brand||fallback||kindOf(t[k],k),kind:kindOf(t[k],k),addr:[t['addr:housenumber']&&t['addr:street']?t['addr:housenumber']+' '+t['addr:street']:t['addr:street'],t['addr:city']].filter(Boolean).join(', '),
@@ -1108,15 +1139,20 @@ function setFrom(f){routeFrom=f;if(fromMarker)map.removeLayer(fromMarker);
   else if(routeTo)makeRoute(routeTo)}   // своё начало маршрута («Отсюда»); null — от вашего местоположения
 async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keepNav;
   const from=custom?routeFrom.ll:last?last.ll:[map.getCenter().lat,map.getCenter().lng];
-  if(!navigator.onLine){toast('Маршрут строится только с интернетом');return false}
   if(!custom&&!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
   const head=!custom&&S.mode!=='foot'&&(opt.keepNav||moving||driving)?curHeading():null;   // пешком развернуться можно, на машине — нет
-  if(!opt.keepNav&&S.mode!=='car'&&(S.avoid[S.mode]||{}).green&&!routeNoAuto&&!routeVias.some(v=>!v.auto)){
+  if(navigator.onLine&&!opt.keepNav&&S.mode!=='car'&&(S.avoid[S.mode]||{}).green&&!routeNoAuto&&!routeVias.some(v=>!v.auto)){
     routeVias=routeVias.filter(v=>!v.auto);try{const gv=await greenVia(from,to);if(gv)routeVias.push(gv)}catch{}drawVias()}
-  try{try{routeData=await routeValhalla(from,to,head,{noAlt:!!opt.keepNav})}catch{try{routeData=await routeValhalla(from,to,head,{noAlt:true,plain:true})}catch{routeData=await routeOSRM(from,to,head)}}
+  const bid=busyStart(navigator.onLine?'Строю маршрут':'Строю маршрут без интернета');let got=null,why='';
+  try{if(navigator.onLine){try{got=await routeValhalla(from,to,head,{noAlt:!!opt.keepNav})}catch{try{got=await routeValhalla(from,to,head,{noAlt:true,plain:true})}catch{try{got=await routeOSRM(from,to,head)}catch{}}}}
+    if(!got){try{got=await routeOffline(from,to,head)}catch(e){why=e&&e.message||''}}}finally{busyEnd(bid)}
+  if(!got){if(!opt.quiet)toast(why==='far'?'Без интернета так далеко маршрут не построить':navigator.onLine?'Не удалось построить маршрут':
+      'Нет интернета, а дорог здесь нет в памяти телефона. Заранее: ☰ → «Скачать этот район»',5000);return false}
+  try{routeData=got;
     const r={distance:routeData.dist,duration:routeData.dur};
     routeOpts=opt.keepNav?[routeData]:[routeData,...(routeData.alts||[])].filter((r,i,a)=>i===0||Math.abs(r.dist-a[0].dist)>30||Math.abs(r.dur-a[0].dur)>30);routeSel=0;
     prepRoute();drawRouteOpts();
+    if(!routeData.offline&&navigator.onLine)corridorSoon(routeData);
     if(opt.keepNav&&nav){startNav(true);return true}
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
@@ -1124,6 +1160,20 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
 function clearRoute(){routeOpts=[];routeSel=0;altLayer.clearLayers();routeFrom=null;routeVias=[];routeNoAuto=false;drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
+/* ---------- Заранее сохранить дороги и карту вдоль маршрута — чтобы без связи в дороге всё работало ---------- */
+let corrT=0,corrRun=0;function corridorSoon(r){clearTimeout(corrT);corrT=setTimeout(()=>corridor(r),2500)}
+async function corridor(r){if(!navigator.onLine||!r||!r.coords||S.corr===0)return;const my=++corrRun,c=r.coords;
+  const samp=[];let acc=0;samp.push(c[0]);for(let i=1;i<c.length;i++){acc+=hav(c[i-1],c[i]);if(acc>=150){samp.push(c[i]);acc=0}}samp.push(c[c.length-1]);
+  if(samp.length>1500)return;                                                       // больше ~200 км — не качаем
+  const B=new Map();for(const p of samp)for(const [dx,dy] of [[0,0],[900,0],[-900,0],[0,900],[0,-900]]){const q=dest(dest(p,90,dx),0,dy),[X,Y]=xy13(q);B.set(X+'/'+Y,[X,Y])}
+  const T=new Set(),tpl=STYLES[curStyle].url;for(const p of samp)for(const z of [14,15,16,17]){const n=2**z,r0=p[0]*Math.PI/180,x=Math.floor((p[1]+180)/360*n),y=Math.floor((1-Math.log(Math.tan(r0)+1/Math.cos(r0))/Math.PI)/2*n),w=z===17?1:0;
+    for(let dx=-w;dx<=w;dx++)for(let dy=-w;dy<=w;dy++)T.add(z+'/'+(x+dx)+'/'+(y+dy))}
+  const tl=[...T].slice(0,2500),tot=B.size+tl.length;let done=0;const bid=busyStart('Сохраняю дороги и карту вдоль маршрута',0);
+  try{for(const [X,Y] of B.values()){if(my!==corrRun||!navigator.onLine)return;await loadBlock13(X,Y,'bg',true);busySet(bid,null,++done/tot)}
+    const cache=await caches.open('sirdit-tiles').catch(()=>null);
+    const next=async()=>{while(tl.length&&my===corrRun&&navigator.onLine){const [z,x,y]=tl.shift().split('/').map(Number),u=L.Util.template(tpl,{s:'a',z,x,y});
+      try{if(!(cache&&await cache.match(u.replace(/\/\/[abcd]\./,'//'))))await fetch(u,{mode:'cors'})}catch{}busySet(bid,null,++done/tot)}};
+    await Promise.all([next(),next()])}finally{busyEnd(bid);storageInfo&&storageInfo()}}
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
 const DIR={left:'налево',right:'направо','slight left':'плавно налево','slight right':'плавно направо','sharp left':'резко налево','sharp right':'резко направо',straight:'прямо',uturn:'на разворот'};
 function stepText(s){if(s.text)return s.text;const on=s.name?' на '+s.name:'',d=DIR[s.mod]||'';
@@ -1213,6 +1263,7 @@ function profileSVG(es){const w=300,h=34,n=es.sm.length,lo=es.min,hi=Math.max(es
   const pts=es.sm.map((v,i)=>`${(i/(n-1)*w).toFixed(1)},${(h-2-(v-lo)/(hi-lo)*(h-6)).toFixed(1)}`).join(' ');
   return `<svg class="elev" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${pts} ${w},${h}" fill="var(--soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`}
 function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
+  if(r.offline)w.push(`<div class="info">📴 Построен без интернета по сохранённым дорогам${r.partial?' — часть района не скачана, путь может быть не лучшим':''}. Подсказки проще, высот нет.</div>`);
   if(r.hasHwy&&m!=='car')w.push(`<div class="warn">⚠ ${r.hwyM>50?fmtD(r.hwyM)+' '+U().d+' по шоссе':'Часть пути по шоссе'} — быстрое движение, держитесь обочины</div>`);
   if(r.hasHwy&&m==='car'&&r.hwyM>50)w.push(`<div class="info">${fmtD(r.hwyM)} ${U().d} по шоссе</div>`);
   if(r.hasToll)w.push('<div class="warn">⚠ Есть платный участок</div>');
@@ -1222,7 +1273,7 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
     if(steep)w.push(`<div class="warn">↗ Подъём ${hU(es.up)} · круто до ${Math.round(es.maxG)}% через ${fmtDist(es.maxAt)}</div>`);
     else if(m!=='car'&&es.up>=15)w.push(`<div class="info">↗ Подъём ${hU(es.up)}, спуск ${hU(es.down)} — без крутых участков</div>`);
     const pm=S.profile||'auto';if(pm==='always'||(pm==='auto'&&(steep||m!=='car'||(m==='car'&&es.maxG>=7))))w.push('<div class="prof" id="rpProf"></div>')}
-  else if((S.profile||'auto')!=='off')w.push('<div class="info">Профиль высот недоступен: маршрут построен запасным сервером без высот</div>');
+  else if((S.profile||'auto')!=='off'&&!r.offline)w.push('<div class="info">Профиль высот недоступен: маршрут построен запасным сервером без высот</div>');
   const chips=[];
   if(r.hasHwy||av.hwy)chips.push(`<button class="chip2 ${av.hwy?'on':''}" data-k="hwy">${av.hwy?'✓ ':''}Без шоссе</button>`);
   if(m!=='car')chips.push(`<button class="chip2 ${av.green?'on':''}" data-k="green">${av.green?'✓ ':''}Парки и тропы</button>`);
@@ -1284,7 +1335,7 @@ function setBanner(st,dTo){$('navDist').textContent=fmtDist(dTo);$('navText').te
 const ARRIVE_IC='<path d="M6 21V4h11l-2 4 2 4H6"/>';
 function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={car:40,bike:30,foot:25}[S.mode];
   if(pr.d>thr&&acc<Math.max(40,pr.d/2)&&Date.now()>(nav.grace||0)){nav.off++;
-    if((nav.off>=2||pr.d>90)&&!nav.rerouting&&navigator.onLine){nav.rerouting=true;$('navText').textContent='Перестраиваю маршрут…';$('navDist').textContent='';
+    if((nav.off>=2||pr.d>90)&&!nav.rerouting){nav.rerouting=true;$('navText').textContent='Перестраиваю маршрут…';$('navDist').textContent='';
       makeRoute(nav.dest,{keepNav:true,quiet:true}).then(ok=>{if(!nav)return;nav.rerouting=false;
         if(!ok){nav.off=0;nav.grace=Date.now()+8000}})}   // не вышло — попробуем снова через 8 секунд
     return}
@@ -1319,32 +1370,132 @@ const RDZ=15;const rdMaxMB=()=>+S.rdMB||25;
 function rdXY(ll){const n=2**RDZ,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
 function rdBB(x,y){const n=2**RDZ,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};return[lat(y+1),lon(x),lat(y),lon(x+1)]}
 function owCode(t,mode){const hw=t.highway;let ow=0;if(mode!=='foot'){if(/^(yes|1|true)$/.test(t.oneway)||hw==='motorway'||hw==='motorway_link'||t.junction==='roundabout')ow=1;else if(t.oneway==='-1')ow=-1;
-  if(mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}return ow}
-/* компактно: номера точек — Float64Array, координаты — Int32Array (×1e6), без названий */
-function encWays(els,mode){const out=[];let bytes=0;for(const w of els){if(!w.nodes||!w.geometry||w.nodes.length!==w.geometry.length)continue;const t=w.tags||{};
+  if(mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}
+  const priv=/^(no|private)$/.test(t.access||''),okv=v=>/^(yes|designated|permissive|destination)$/.test(v||'');   // 2 — проезд запрещён в этом режиме
+  if(mode==='car'&&((priv&&!okv(t.motor_vehicle)&&!okv(t.motorcar))||t.motor_vehicle==='no'||t.motorcar==='no'))return 2;
+  if(mode==='bike'&&(t.bicycle==='no'||(priv&&!okv(t.bicycle))))return 2;
+  if(mode==='foot'&&(t.foot==='no'||(priv&&!okv(t.foot))))return 2;return ow}
+/* одна схема дорог на все режимы: какие дороги годятся для маршрута и для имитации в каждом режиме */
+const RTHW={car:new Set((SIM_HW.car+'|service').split('|')),bike:new Set((SIM_HW.bike+'|footway|pedestrian').split('|')),foot:new Set(SIM_HW.foot.split('|'))};
+const SIMHW={car:new Set(SIM_HW.car.split('|')),bike:new Set(SIM_HW.bike.split('|')),foot:new Set(SIM_HW.foot.split('|'))};
+const ALLHW=[...new Set([...RTHW.car,...RTHW.bike,...RTHW.foot])].join('|'),MI={car:0,bike:1,foot:2};
+/* компактно: номера точек — Float64Array, координаты — Int32Array (×1e6), одностороннее/запрет — по режимам, название улицы */
+function encWays(els){const out=[];let bytes=0;for(const w of els){if(!w.nodes||!w.geometry||w.nodes.length!==w.geometry.length)continue;const t=w.tags||{};
   const n=new Float64Array(w.nodes),c=new Int32Array(w.nodes.length*2);w.geometry.forEach((g,i)=>{c[2*i]=Math.round(g.lat*1e6);c[2*i+1]=Math.round(g.lon*1e6)});
-  out.push({i:w.id,h:t.highway,o:owCode(t,mode),n,c});bytes+=n.byteLength+c.byteLength+24}return{ways:out,bytes}}
-function addWayCore(id,ids,lat,lon,hw,ow,name){
+  const nm=(t.name||t.ref||'').slice(0,48);out.push({i:w.id,h:t.highway,o:[owCode(t,'car'),owCode(t,'bike'),owCode(t,'foot')],nm,n,c});bytes+=n.byteLength+c.byteLength+30+nm.length*2}return{ways:out,bytes}}
+function addWayCore(id,ids,lat,lon,hw,ow,name,simOk=true){
   for(let i=0;i<ids.length;i++)if(!G.nodes.has(ids[i]))G.nodes.set(ids[i],{id:ids[i],ll:[lat(i),lon(i)],e:[]});
   for(let i=0;i<ids.length-1;i++){const a=G.nodes.get(ids[i]),b=G.nodes.get(ids[i+1]),key=id+':'+i;if(a===b||a.e.some(x=>x.key===key))continue;
-    const len=hav(a.ll,b.ll);a.e.push({key,from:a,to:b,len,hw,name,ok:ow!==-1});b.e.push({key,from:b,to:a,len,hw,name,ok:ow!==1})}}
+    const len=hav(a.ll,b.ll);a.e.push({key,from:a,to:b,len,hw,name,ok:ow!==-1,sim:simOk});b.e.push({key,from:b,to:a,len,hw,name,ok:ow!==1,sim:simOk})}}
 function addWay(w){const ids=w.nodes,geo=w.geometry;if(!ids||!geo||ids.length!==geo.length)return;const t=w.tags||{};
   addWayCore(w.id,ids,i=>geo[i].lat,i=>geo[i].lon,t.highway,owCode(t,G.mode),t.name||t.ref||'')}
-function addWayEnc(w){addWayCore(w.i,Array.from(w.n),i=>w.c[2*i]/1e6,i=>w.c[2*i+1]/1e6,w.h,w.o,'')}
-function rdIndex(){return LS.get('rdIndex',{})}
-async function rdTouch(key,bytes){const ix=rdIndex();ix[key]={t:Date.now(),b:bytes!=null?bytes:((ix[key]&&ix[key].b)||0)};LS.set('rdIndex',ix)}
-async function rdPrune(){const ix=rdIndex(),keys=Object.keys(ix).sort((a,b)=>ix[a].t-ix[b].t);let mb=keys.reduce((s,k)=>s+ix[k].b,0)/1048576,n=keys.length;
-  while((mb>rdMaxMB()||n>rdMaxMB()*12)&&keys.length){const k=keys.shift();if(G.tiles.has(k))continue;try{await kv.del('ways',k)}catch{}mb-=ix[k].b/1048576;n--;delete ix[k]}   // самые старые — вон
-  LS.set('rdIndex',ix)}
-async function loadTileC(x,y,mode,how){const key=`rd:${mode}:${x}/${y}`;if(G.tiles.has(key))return true;if(G.loading.has(key))return G.loading.get(key);
+function addWayEnc(w){const m=G.mode;if(!m||!RTHW[m].has(w.h))return;const o=Array.isArray(w.o)?w.o[MI[m]]:w.o;if(o===2)return;
+  addWayCore(w.i,Array.from(w.n),i=>w.c[2*i]/1e6,i=>w.c[2*i+1]/1e6,w.h,o,w.nm||'',SIMHW[m].has(w.h))}
+/* список сохранённых участков — в памяти, на диск раз в несколько секунд (на слабом телефоне так быстрее) */
+let rdIx=null,rdIxT=0;function rdIndex(){if(!rdIx){rdIx=LS.get('rdIndex',{});for(const k of Object.keys(rdIx))if(!k.startsWith('rd2:')){kv.del('ways',k).catch(()=>{});delete rdIx[k]}}return rdIx}
+function rdIxSave(){clearTimeout(rdIxT);rdIxT=setTimeout(()=>LS.set('rdIndex',rdIndex()),3000)}
+async function rdTouch(key,bytes,pin){const ix=rdIndex(),o=ix[key]||{};ix[key]={t:Date.now(),b:bytes!=null?bytes:(o.b||0),...((pin||o.p)?{p:1}:{})};rdIxSave()}
+async function rdPrune(){const ix=rdIndex(),keys=Object.keys(ix).filter(k=>!ix[k].p).sort((a,b)=>ix[a].t-ix[b].t);let mb=keys.reduce((s,k)=>s+ix[k].b,0)/1048576,n=keys.length;
+  while((mb>rdMaxMB()||n>rdMaxMB()*12)&&keys.length){const k=keys.shift();if(G.tiles.has(k))continue;try{await kv.del('ways',k)}catch{}mb-=ix[k].b/1048576;n--;delete ix[k]}   // самые старые — вон (скачанные вручную и вдоль маршрутов не трогаем)
+  rdIxSave()}
+function rdAdd(key,ws){if(G.mode&&!G.tiles.has(key)){ws.forEach(addWayEnc);G.tiles.add(key)}}
+async function loadTileC(x,y,mode,how){const key=`rd2:${x}/${y}`;if(G.tiles.has(key))return true;if(G.loading.has(key))return G.loading.get(key);const gm=G.mode;
   const pr=(async()=>{const saved=await kv.get('ways',key);
-    if(saved&&saved.w){if(G.mode===mode)saved.w.forEach(addWayEnc);G.tiles.add(key);rdTouch(key);return true}
+    if(saved&&saved.w){if(G.mode===gm)rdAdd(key,saved.w);rdTouch(key);return true}
     if(how==='cache'||!navigator.onLine)return false;
-    const bb=rdBB(x,y).map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:25];way["highway"~"^(${SIM_HW[mode]})$"](${bb});out body geom qt;`;
-    const js=how==='quick'?await overpassRaw(q,15000,1):how==='dl'?await overpass(q):await overpassBg(q);if(!js)return false;
-    const {ways,bytes}=encWays(js.elements,mode);if(G.mode===mode)ways.forEach(addWayEnc);G.tiles.add(key);
+    const bb=rdBB(x,y).map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:25];way["highway"~"^(${ALLHW})$"](${bb});out body geom qt;`;
+    const js=how==='quick'?await overpassRaw(q,15000,1,'Дороги вокруг'):how==='dl'?await overpass(q,'Дороги'):await overpassBg(q,'Дороги');if(!js)return false;
+    const {ways,bytes}=encWays(js.elements);if(G.mode===gm)rdAdd(key,ways);
     try{await kv.put('ways',{id:key,w:ways,t:Date.now()});await rdTouch(key,bytes);rdPrune()}catch{}return true})();
   G.loading.set(key,pr);const ok=await pr;G.loading.delete(key);return ok}
+/* блок 4×4 участка (~5×4 км) одним запросом — для скачивания района и дорог вдоль маршрута */
+function bb13(X,Y){const n=2**13,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};return[lat(Y+1),lon(X),lat(Y),lon(X+1)]}
+async function loadBlock13(X,Y,how,pin){const kids=[];for(let dx=0;dx<4;dx++)for(let dy=0;dy<4;dy++)kids.push((X*4+dx)+'/'+(Y*4+dy));
+  const ix=rdIndex();if(kids.every(k=>ix['rd2:'+k])){if(pin)kids.forEach(k=>rdTouch('rd2:'+k,null,true));return true}
+  if(!navigator.onLine)return false;
+  const bb=bb13(X,Y).map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:60];way["highway"~"^(${ALLHW})$"](${bb});out body geom qt;`;
+  const js=how==='dl'?await overpass(q,'Дороги района'):await overpassBg(q,'Дороги вдоль маршрута');if(!js)return false;
+  const {ways}=encWays(js.elements),bk=new Map(kids.map(k=>[k,[]]));
+  for(const w of ways){const seen=new Set();for(let i=0;i<w.n.length;i++){const [x,y]=rdXY([w.c[2*i]/1e6,w.c[2*i+1]/1e6]),k=x+'/'+y;if(!seen.has(k)&&bk.has(k)){seen.add(k);bk.get(k).push(w)}}}
+  for(const [k,ws] of bk){const key='rd2:'+k,bytes=ws.reduce((s,w)=>s+w.n.byteLength+w.c.byteLength+30+(w.nm||'').length*2,0);
+    try{await kv.put('ways',{id:key,w:ws,t:Date.now()});await rdTouch(key,bytes,pin)}catch{}rdAdd(key,ws)}
+  return true}
+function xy13(ll){const n=2**13,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
+/* ---------- Маршрут без интернета: по сохранённой схеме дорог, считает сам телефон (A*) ---------- */
+const OFF_F={bike:{cycleway:.6,path:.8,track:1.2,footway:1.5,pedestrian:1.3,living_street:.9,residential:1,service:1.1,unclassified:1.1,tertiary:1.3,tertiary_link:1.3,
+    secondary:1.8,secondary_link:1.8,primary:2.5,primary_link:2.5,trunk:4},
+  foot:{footway:.9,path:.9,pedestrian:.9,steps:1.3,track:1,living_street:.95,residential:1,service:1,cycleway:1.1,unclassified:1.05,tertiary:1.1,secondary:1.2,primary:1.3}};
+function offRate(m,av){const v=m==='bike'?S.pace/3.6:m==='foot'?1.33:0;                         // секунд на метр по типу дороги
+  if(m==='car')return hw=>{let sp=(LIM[hw]||8)*0.85;if(hw==='service')sp=4;if(av.hwy&&/^(motorway|trunk)/.test(hw))sp/=4;return 1/sp};
+  const F=OFF_F[m];return hw=>{let f=F[hw]??1.2;if(av.green&&/^(path|track|footway)$/.test(hw))f*=0.7;if(av.hwy&&/^(primary|trunk|secondary)/.test(hw))f*=2;return f/v}}
+function offMinRate(m){return m==='car'?1/(31*0.85):m==='bike'?0.6/(S.pace/3.6)/1.0:0.9/1.33}
+function offSnap(ll){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
+  for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.003||Math.abs(a.ll[1]-ll[1])>0.004)continue;
+    for(const e of a.e){const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+      let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;if(!best||d<best.d)best={d,e,s:t*e.len}}}
+  return best&&best.d<300?best:null}
+const revOf=e=>e.to.e.find(x=>x.key===e.key&&x.to===e.from);
+function snapLL(sn){const e=sn.e,f=e.len?sn.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
+/* загрузить в память дороги прямоугольника (из телефона; с интернетом — докачать недостающее) */
+async function offEnsure(pts,bid){const m=S.mode;if(G.mode!==m||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=m}
+  let la0=90,la1=-90,lo0=180,lo1=-180;pts.forEach(p=>{la0=Math.min(la0,p[0]);la1=Math.max(la1,p[0]);lo0=Math.min(lo0,p[1]);lo1=Math.max(lo1,p[1])});
+  const span=hav([la0,lo0],[la1,lo1]),pad=Math.min(3000,Math.max(900,span*0.2)),dl=pad/111000,dn=pad/111000/Math.cos(la0*Math.PI/180);
+  const [x0,y0]=rdXY([la1+dl,lo0-dn]),[x1,y1]=rdXY([la0-dl,lo1+dn]),n=(x1-x0+1)*(y1-y0+1);if(n>1600)throw new Error('far');
+  const list=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)list.push([x,y]);let done=0,miss=[];
+  for(let i=0;i<list.length;i+=12){await Promise.all(list.slice(i,i+12).map(async([x,y])=>{if(!(await loadTileC(x,y,m,'cache')))miss.push([x,y])}));done=Math.min(list.length,i+12);busySet(bid,'Читаю дороги из памяти',done/list.length*0.5)}
+  if(miss.length&&navigator.onLine){const B=new Map();miss.forEach(([x,y])=>B.set((x>>2)+'/'+(y>>2),[x>>2,y>>2]));let k=0;
+    for(const [X,Y] of B.values()){busySet(bid,'Докачиваю дороги',0.5+0.2*k++/B.size);await loadBlock13(X,Y,'dl',true)}miss=miss.filter(([x,y])=>!G.tiles.has(`rd2:${x}/${y}`))}
+  return{miss:miss.length,total:list.length}}
+/* одна часть пути A→B по графу G */
+async function offLeg(A,B,head,bid,frac0,frac1){const m=S.mode,av=S.avoid[m]||{},rate=offRate(m,av),hr=offMinRate(m);
+  const sa=offSnap(A),sb=offSnap(B);if(!sa||!sb)throw new Error(sa?'nodest':'nostart');
+  const turnPen=(e1,e2)=>{if(!e1)return 0;const a=Math.abs(angDiff(brg(e2.from.ll,e2.to.ll),brg(e1.from.ll,e1.to.ll)));
+    if(a>160)return m==='car'?90:15;if(m==='car')return a>100?10:a>45?5:0;return a>60?3:0};
+  const g=new Map(),prev=new Map(),heap=[],goal=sb,BL=sb.e.to.ll;
+  const push=(f,id)=>{heap.push([f,id]);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}};
+  const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let k=i;if(l<heap.length&&heap[l][0]<heap[k][0])k=l;if(r<heap.length&&heap[r][0]<heap[k][0])k=r;if(k===i)break;[heap[k],heap[i]]=[heap[i],heap[k]];i=k}}return top};
+  const h=n=>hav(n.ll,BL)*hr;
+  const seed=(e,part,pen)=>{const c=part*rate(e.hw)+pen;if(c<(g.get(e.to.id)??1e18)){g.set(e.to.id,c);prev.set(e.to.id,{e,part:true});push(c+h(e.to),e.to.id)}};
+  const hp=(e)=>head!=null&&m==='car'&&Math.abs(angDiff(brg(e.from.ll,e.to.ll),head))>100?120:0;    // на машине — не разворачиваться на месте
+  if(sa.e.ok)seed(sa.e,sa.e.len-sa.s,hp(sa.e));const ra=revOf(sa.e);if(ra&&ra.ok)seed(ra,sa.s,hp(ra));
+  // цель: дойти до узла ребра и проехать часть ребра
+  const tgt=new Map();if(sb.e.ok)tgt.set(sb.e.from.id,{e:sb.e,part:sb.s});const rb=revOf(sb.e);if(rb&&rb.ok)tgt.set(rb.from.id,{e:rb,part:sb.e.len-sb.s});
+  // одно и то же ребро — прямо по нему
+  let best=null;if(sa.e.key===sb.e.key){const fw=sb.s>=sa.s?sa.e:ra,ok=fw&&fw.ok;if(ok)best={c:Math.abs(sb.s-sa.s)*rate(sa.e.hw),direct:true}}
+  let n=0;const nodes=G.nodes;
+  while(heap.length){const [f,id]=pop();if(best&&f>=best.c)break;const gc=g.get(id);if(f-h(nodes.get(id))>gc+1e-6)continue;
+    const t=tgt.get(id);if(t){const c=gc+t.part*rate(t.e.hw)+turnPen(prev.get(id).e,t.e);if(!best||c<best.c)best={c,end:id,last:t}}
+    const nd=nodes.get(id),pe=prev.get(id).e;
+    for(const e of nd.e){if(!e.ok)continue;const c=gc+e.len*rate(e.hw)+turnPen(pe,e);if(c<(g.get(e.to.id)??1e18)){g.set(e.to.id,c);prev.set(e.to.id,{e});push(c+h(e.to),e.to.id)}}
+    if(++n%4000===0){busySet(bid,'Считаю маршрут',frac0+(frac1-frac0)*Math.min(0.95,1-h(nd)/Math.max(1,h(sa.e.from)||1)));await new Promise(r=>setTimeout(r,0))}}
+  if(!best)throw new Error('noroute');
+  const pa=snapLL(sa),pb=snapLL(sb);
+  if(best.direct)return{coords:[pa,pb],edges:[{e:sa.e,a:pa,b:pb}],cost:best.c};
+  const chain=[];let id=best.end;while(true){const p=prev.get(id);chain.push(p.e);if(p.part)break;id=p.e.from.id}chain.reverse();
+  chain.push(best.last.e);const coords=[pa];chain.forEach((e,i)=>{if(i<chain.length-1)coords.push(e.to.ll)});coords.push(pb);
+  return{coords,edges:chain,cost:best.c}}
+/* подсказки поворотов по форме пути и названиям улиц */
+function offSteps(coords,edges){const steps=[{i:0,ll:coords[0],type:'depart',mod:'',name:edges[0]&&edges[0].name||''}];
+  for(let k=1;k<edges.length;k++){const e1=edges[k-1],e2=edges[k],node=e2.from,deg=node.e.length;
+    const a=angDiff(brg(e2.from.ll,e2.to.ll),brg(e1.from.ll,e1.to.ll)),A=Math.abs(a),nameCh=e2.name&&e2.name!==e1.name;
+    if(deg<=2&&!(nameCh&&A>30))continue;if(A<30&&!nameCh)continue;
+    // поворот, который делается в несколько коротких отрезков, — один манёвр
+    const mod=A<30?'straight':A<60?(a>0?'slight right':'slight left'):A<130?(a>0?'right':'left'):A>165?'uturn':(a>0?'sharp right':'sharp left');
+    const prv=steps[steps.length-1],ll=node.ll,i=k;
+    if(prv.type==='turn'&&hav(prv.ll,ll)<15){prv.mod=mod==='straight'?prv.mod:mod;prv.name=e2.name||prv.name;prv.i=i;prv.ll=ll;continue}
+    steps.push({i,ll,type:A<30?'new name':'turn',mod,name:e2.name||''})}
+  steps.push({i:coords.length-1,ll:coords[coords.length-1],type:'arrive',mod:'',name:''});return steps}
+async function routeOffline(from,to,head){const bid=busyStart('Строю маршрут без интернета');
+  try{const pts=[from,...(routeVias||[]).map(v=>v.ll),to];const cov=await offEnsure(pts,bid);
+    if(G.nodes.size<5)throw new Error('nodata');let coords=[],steps=[],dur=0;
+    for(let k=0;k<pts.length-1;k++){const L=await offLeg(pts[k],pts[k+1],k===0?head:null,bid,0.7+0.3*k/(pts.length-1),0.7+0.3*(k+1)/(pts.length-1));
+      const st=offSteps(L.coords,L.edges),off=coords.length?coords.length-1:0;
+      st.forEach((x,j)=>{if(k>0&&j===0)return;if(k<pts.length-2&&x.type==='arrive')return;steps.push({...x,i:x.i+off})});
+      coords=coords.length?coords.concat(L.coords.slice(1)):L.coords;dur+=L.cost}
+    let dist=0;for(let i=1;i<coords.length;i++)dist+=hav(coords[i-1],coords[i]);
+    if(S.mode==='bike')dur=dist/(S.pace/3.6);else if(S.mode==='foot')dur=dist/1.33;
+    return{coords,dist,dur,src:'офлайн',offline:true,partial:cov.miss>0,elev:null,steps,alts:[],hasHwy:false,hasToll:false,hwyM:0}}
+  finally{busyEnd(bid)}}
 /* вокруг точки: свой участок сразу, соседние — из памяти телефона или в фоне */
 async function roadsAround(ll,how){const [x,y]=rdXY(ll),m=G.mode;const ok=await loadTileC(x,y,m,how);
   const fx=(ll[1]+180)/360*2**RDZ-x,fy=(1-Math.log(Math.tan(ll[0]*Math.PI/180)+1/Math.cos(ll[0]*Math.PI/180))/Math.PI)/2*2**RDZ-y;
@@ -1354,7 +1505,7 @@ async function roadsAround(ll,how){const [x,y]=rdXY(ll),m=G.mode;const ok=await 
 function simPrefetch(p){if(!sim||sim.tr)return;roadsAround(dest(p,heading,350),'bg')}
 /* куда ведёт ребро дальше (~30 м по продолжению) — для угла поворота */
 function walkAhead(e,m){let cur=e,acc=e.len,n=0;while(acc<m&&n<40){const nx=cur.to.e.filter(x=>x.key!==cur.key);if(nx.length!==1)break;cur=nx[0];acc+=cur.len;n++}return cur.to.ll}
-function cands(B,inE){return B.e.filter(x=>x.ok&&x.key!==inE.key)}
+function cands(B,inE){return B.e.filter(x=>x.ok&&x.sim!==false&&x.key!==inE.key)}
 function choose(B,inE,consume){const c=cands(B,inE);
   if(!c.length){const back=B.e.find(x=>x.key===inE.key);return back?{e:back,ang:180,kind:'u'}:null}
   const hin=brg(inE.from.ll,inE.to.ll),opts=c.map(e=>({e,ang:angDiff(brg(B.ll,walkAhead(e,30)),hin)}));
@@ -1416,7 +1567,7 @@ async function simDeviate(){if(!sim||!sim.tr||sim.devLoading)return;sim.devLoadi
 function simPos(){if(sim.tr)return trAt(sim.tr.R,sim.tr.d);const e=sim.edge,f=e.len?sim.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
 function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
   for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.004||Math.abs(a.ll[1]-ll[1])>0.005)continue;
-    for(const e of a.e){if(!e.ok)continue;const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+    for(const e of a.e){if(!e.ok||e.sim===false)continue;const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
       let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;
       const score=d+(dir!=null?Math.abs(angDiff(brg(a.ll,e.to.ll),dir))*0.4:0);if(!best||score<best.score)best={score,d,e,s:t*e.len}}}
   return best&&best.d<250?best:null}
@@ -1580,7 +1731,7 @@ $('liveZoom').onclick=e=>{e.stopPropagation();zoomAdjUI();zoomPop(!$('zoomPop').
   z.addEventListener('pointerup',e=>{if(moved)e.preventDefault();y0=null});z.addEventListener('click',e=>{if(moved){e.stopImmediatePropagation();moved=false}},true)}
 function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
   seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
-segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
+segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();if(S.corr==null)S.corr=1;segBind('corrSeg','corr');segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
 function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
   b.onclick=()=>{S.style=k;save();renderStyles();applyStyle();estimate()};el.appendChild(b)})}
@@ -1596,25 +1747,25 @@ const MAXT=6000;
 function estimate(){const t=tileList(),mb=(t.length*0.018).toFixed(0);
   $('offlineInfo').textContent=t.length>MAXT?`Слишком большой район: ${t.length} плиток. Приблизьте карту или выберите меньшую детализацию.`:
     `Стиль «${STYLES[curStyle].t}», ${t.length} плиток, примерно ${mb<1?'<1':mb} МБ. Скачивается район, который сейчас на экране.`;$('dlBtn').disabled=t.length>MAXT}
-let dlRunning=false;
+let dlRunning=false,dlBid=0;
 $('dlBtn').onclick=async()=>{if(dlRunning){dlRunning=false;return}const t=tileList();if(t.length>MAXT)return;
   if(!navigator.onLine){toast('Нужен интернет');return}
   try{await navigator.storage?.persist?.()}catch{}
-  dlRunning=true;$('dlBtn').textContent='Остановить';$('dlBar').hidden=false;let done=0,fail=0;const tpl=STYLES[curStyle].url;
+  dlRunning=true;$('dlBtn').textContent='Остановить';$('dlBar').hidden=false;let done=0,fail=0;const tpl=STYLES[curStyle].url;dlBid=busyStart('Скачиваю карту района',0);
   const next=async()=>{while(dlRunning&&t.length){const c=t.shift();try{const r=await fetch(L.Util.template(tpl,{s:'a',...c}),{mode:'cors'});if(!r.ok)fail++}catch{fail++}
-    done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%'}};
+    done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%';busySet(dlBid,null,done/(done+t.length))}};
   await Promise.all([next(),next(),next(),next()]);
-  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}
+  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';busySet(dlBid,'Скачиваю дорожки, знаки, улицы',null);for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}
     const b=map.getBounds(),[x0,y0]=rdXY([b.getNorth(),b.getWest()]),[x1,y1]=rdXY([b.getSouth(),b.getEast()]);
-    if((x1-x0+1)*(y1-y0+1)<=60){$('dlBtn').textContent='Дороги для имитации…';const gm=G.mode;G.mode=S.mode;
-      for(let x=x0;x<=x1&&dlRunning;x++)for(let y=y0;y<=y1&&dlRunning;y++)await loadTileC(x,y,S.mode,'dl');if(gm&&gm!==S.mode)G.mode=gm}ovDrawnKey='';drawOverlay()}}
+    const BB=new Map();for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)BB.set((x>>2)+'/'+(y>>2),[x>>2,y>>2]);
+    if(BB.size<=40){let k=0;for(const [X,Y] of BB.values()){if(!dlRunning)break;$('dlBtn').textContent=`Дороги для маршрутов ${++k}/${BB.size}…`;busySet(dlBid,'Скачиваю дороги района',k/BB.size);await loadBlock13(X,Y,'dl',true)}}ovDrawnKey='';drawOverlay()}}
   toast(dlRunning?(fail?`Готово, не скачалось: ${fail}`:'Район сохранён для офлайна'):'Загрузка остановлена');
-  dlRunning=false;$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
+  dlRunning=false;busyEnd(dlBid);$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
 $('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
   delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
 async function storageInfo(){try{const c=await caches.open('sirdit-tiles'),n=(await c.keys()).length,e=await navigator.storage.estimate();
   const ix=rdIndex(),rk=Object.keys(ix),rmb=rk.reduce((s,k)=>s+ix[k].b,0)/1048576;
-  $('storageInfo').textContent=`Сохранено плиток: ${n}. Дороги для имитации: ${rk.length} участков, ${rmb<0.1?'<0,1':rmb.toFixed(1).replace('.',',')} МБ (предел ${rdMaxMB()} МБ — старые удаляются сами). Всего занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`;
+  $('storageInfo').textContent=`Сохранено плиток: ${n}. Дороги (для маршрутов без интернета и имитации): ${rk.length} участков, ${rmb<0.1?'<0,1':rmb.toFixed(1).replace('.',',')} МБ (скачанные вами и вдоль маршрутов хранятся всегда, остальные — до ${rdMaxMB()} МБ). Всего занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`;
   $('clearRoads').hidden=!rk.length}catch{$('storageInfo').textContent=''}}
 $('clearRoads').onclick=async()=>{const ix=rdIndex();for(const k of Object.keys(ix)){try{await kv.del('ways',k)}catch{}}LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Дороги для имитации удалены');storageInfo()};
 
