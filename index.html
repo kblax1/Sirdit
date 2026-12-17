@@ -378,6 +378,9 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
       <div id="storeCard" class="store"><div class="sh"><b>Память телефона</b><span id="storeTot"></span></div><div class="sbar" id="storeBar"></div><div id="storeLeg" class="sleg"></div><div id="storeFree" class="note"></div><div id="storeSw" class="note"></div></div>
       <div class="note">Зона — участок карты, который работает без интернета: сама карта, дороги (маршруты строятся без связи), велодорожки, знаки и названия улиц.</div>
       <div id="zoneList"></div>
+      <div class="label" style="margin-top:8px">Сохранённые маршруты</div>
+      <div class="note">Каждый маршрут, построенный с интернетом, сохраняется целиком и работает без сети: подсказки, голос, профиль высот. Последние 40.</div>
+      <div id="savedList"></div>
       <div class="row"><button class="btn" id="zoneNew">＋ Выбрать зону на карте</button><button class="btn danger" id="clearTiles">Удалить все</button></div>
       <div class="label" style="margin-top:8px">Вдоль построенного маршрута</div>
       <div class="seg" id="corrSeg"><button data-v="1">Сохранять карту и дороги</button><button data-v="0">Не сохранять</button></div>
@@ -437,7 +440,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.69 бета';
+const VERSION='0.70 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1158,7 +1161,7 @@ let routeNoAuto=false,routeOpts=[],routeSel=0;const altLayer=L.layerGroup().addT
 function drawRouteOpts(){altLayer.clearLayers();if(routeLine)map.removeLayer(routeLine);
   routeOpts.forEach((r,i)=>{if(i===routeSel)return;L.polyline(r.coords,{color:'#8d9aa8',weight:7,opacity:.75}).on('click',()=>selectRoute(i)).addTo(altLayer)});
   routeLine=L.polyline(routeData.coords,{color:css('--route'),weight:7,opacity:.9}).addTo(map)}
-function selectRoute(i){if(nav||!routeOpts[i]||i===routeSel)return;routeSel=i;routeData=routeOpts[i];prepRoute();drawRouteOpts();showRoutePanel()}
+function selectRoute(i){if(nav||!routeOpts[i]||i===routeSel)return;routeSel=i;routeData=routeOpts[i];prepRoute();drawRouteOpts();showRoutePanel();saveRoute(routeData,routeName)}
 function optLabels(){const n=routeOpts.length,fast=routeOpts.reduce((b,r,i)=>r.dur<routeOpts[b].dur?i:b,0),short=routeOpts.reduce((b,r,i)=>r.dist<routeOpts[b].dist?i:b,0);
   return routeOpts.map((r,i)=>{const t=[];if(i===fast)t.push('быстрее');if(i===short&&short!==fast)t.push('короче');
     if(!t.length){const dd=r.dur-routeOpts[fast].dur;t.push('+'+fmtMin(dd))}
@@ -1185,6 +1188,26 @@ function setFrom(f){routeFrom=f;if(fromMarker)map.removeLayer(fromMarker);
   if(routeTo&&f){makeRoute(routeTo)}
   else if(f)toast('Начало: '+f.name+'. Теперь найдите, куда — и нажмите «Маршрут»',4500);
   else if(routeTo)makeRoute(routeTo)}   // своё начало маршрута («Отсюда»); null — от вашего местоположения
+/* ---------- Сохранённые маршруты: построенный с интернетом маршрут хранится целиком (подсказки, голос, высоты) и работает без сети ---------- */
+let savedR=LS.get('savedRoutes',[]);const SR_MAX=40;
+async function saveRoute(R,name){if(!R||R.offline||R.saved||!R.coords||R.coords.length<2)return;const c=R.coords,to=c[c.length-1];
+  const dup=savedR.find(x=>x.mode===S.mode&&hav(x.to,to)<60&&hav(x.from,c[0])<60&&Math.abs(x.dist-R.dist)<R.dist*0.03+30);
+  const id=dup?dup.id:'rt:'+Date.now(),pack={id,R:{coords:c.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]),dist:R.dist,dur:R.dur,elev:R.elev,elevStep:R.elevStep,
+    steps:R.steps,hasHwy:R.hasHwy,hwyM:R.hwyM,hasToll:R.hasToll,src:R.src}};
+  try{await kv.put('ways',pack)}catch{return}
+  savedR=savedR.filter(x=>x.id!==id);savedR.unshift({id,t:Date.now(),mode:S.mode,name:name||'',from:c[0],to,dist:R.dist,dur:R.dur});
+  while(savedR.length>SR_MAX){const o=savedR.pop();kv.del('ways',o.id).catch(()=>{})}LS.set('savedRoutes',savedR)}
+async function loadSaved(id){try{const p=await kv.get('ways',id);return p&&p.R}catch{return null}}
+/* без интернета: есть сохранённый маршрут туда же, а вы рядом с ним — берём его с ближайшей точки */
+async function reuseSaved(from,to){const cand=savedR.filter(x=>x.mode===S.mode&&hav(x.to,to)<250);
+  for(const m of cand){const R=await loadSaved(m.id);if(!R)continue;const c=R.coords;let k=-1,bd=1e9;
+    for(let i=0;i<c.length-1;i++){const d=hav(c[i],from);if(d<bd){bd=d;k=i}}
+    if(bd>250||k<0)continue;const cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));const tot=cum[cum.length-1];if(tot-cum[k]<50)continue;
+    const coords=[from,...c.slice(k)],off=k-1,cut=R.elev?Math.min(R.elev.length-2,Math.floor(R.elev.length*cum[k]/tot)):0;
+    const steps=(R.steps||[]).filter(x=>x.i==null||x.i>=k).map(x=>x.i!=null?{...x,i:x.i-off}:x);
+    if(!steps.length||steps[0].type!=='depart')steps.unshift({i:0,ll:from,type:'depart',mod:'',name:''});
+    const f=(tot-cum[k])/tot;return{...R,coords,steps,dist:R.dist*f,dur:R.dur*f,elev:R.elev?R.elev.slice(cut):null,saved:true,offline:false,src:'сохранённый',alts:[]}}
+  return null}
 async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keepNav;
   const from=custom?routeFrom.ll:last?last.ll:[map.getCenter().lat,map.getCenter().lng];
   if(!custom&&!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
@@ -1193,6 +1216,7 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     routeVias=routeVias.filter(v=>!v.auto);try{const gv=await greenVia(from,to);if(gv)routeVias.push(gv)}catch{}drawVias()}
   const bid=busyStart(navigator.onLine?'Строю маршрут':'Строю маршрут без интернета');let got=null,why='';
   try{if(navigator.onLine){try{got=await routeValhalla(from,to,head,{noAlt:!!opt.keepNav})}catch{try{got=await routeValhalla(from,to,head,{noAlt:true,plain:true})}catch{try{got=await routeOSRM(from,to,head)}catch{}}}}
+    if(!got&&!(routeVias||[]).length){try{got=await reuseSaved(from,to)}catch{}}
     if(!got){try{got=await routeOffline(from,to,head)}catch(e){why=e&&e.message||''}}}finally{busyEnd(bid)}
   if(!got){if(!opt.quiet)toast(navigator.onLine?'Не удалось построить маршрут':({far:'Без интернета так далеко маршрут не построить',
       nostart:'Без интернета: рядом с началом пути нет скачанных дорог',nodest:'Без интернета: у точки назначения нет скачанных дорог — она за границей зоны?',
@@ -1203,7 +1227,7 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     const r={distance:routeData.dist,duration:routeData.dur};
     routeOpts=opt.keepNav?[routeData]:[routeData,...(routeData.alts||[])].filter((r,i,a)=>i===0||Math.abs(r.dist-a[0].dist)>30||Math.abs(r.dur-a[0].dur)>30);routeSel=0;
     prepRoute();drawRouteOpts();
-    if(!routeData.offline&&navigator.onLine)corridorSoon(routeData);
+    if(!routeData.offline&&!routeData.saved&&navigator.onLine){corridorSoon(routeData);saveRoute(routeData,routeName)}
     if(opt.keepNav&&nav){startNav(true);return true}
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
@@ -1332,6 +1356,7 @@ function profileSVG(es){const w=300,h=34,n=es.sm.length,lo=es.min,hi=Math.max(es
   const pts=es.sm.map((v,i)=>`${(i/(n-1)*w).toFixed(1)},${(h-2-(v-lo)/(hi-lo)*(h-6)).toFixed(1)}`).join(' ');
   return `<svg class="elev" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${pts} ${w},${h}" fill="var(--soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`}
 function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
+  if(r.saved)w.push('<div class="info">📴 Сохранённый маршрут — построен раньше с интернетом, подсказки и высоты полные</div>');
   if(r.offline)w.push(`<div class="info">📴 Построен без интернета по сохранённым дорогам${r.partial?' — часть района не скачана, путь может быть не лучшим':''}. Подсказки проще, высот нет.</div>`);
   if(r.hasHwy&&m!=='car')w.push(`<div class="warn">⚠ ${r.hwyM>50?fmtD(r.hwyM)+' '+U().d+' по шоссе':'Часть пути по шоссе'} — быстрое движение, держитесь обочины</div>`);
   if(r.hasHwy&&m==='car'&&r.hwyM>50)w.push(`<div class="info">${fmtD(r.hwyM)} ${U().d} по шоссе</div>`);
@@ -1912,7 +1937,19 @@ function zRowUpd(z,txt){if(!$('settings').hidden&&Date.now()-storeT>5000){storeT
 function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'улицы',17:'всё'}[z.zmax]||'',d=new Date(z.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
   const st=z.st==='dl'?'скачивается '+Math.round(z.p*100)+'%'+(z.txt?' · '+z.txt:''):z.st==='wait'?'в очереди':z.st==='part'?'скачана не полностью':z.st==='stop'?'остановлена':'готова · '+d;
   return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ${z.bytes?(z.st==='dl'?'скачано ':'')+fmtMB(z.bytes):'до '+z.mb+' МБ'} · ${st}`}
-function renderZones(){const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
+function renderSaved(){const el=$('savedList');if(!el)return;el.innerHTML=savedR.length?'':'<div class="note">Пока нет.</div>';
+  const MI2={car:'🚗',bike:'🚲',foot:'🚶'};
+  savedR.forEach(m=>{const d=document.createElement('div');d.className='zone';
+    d.innerHTML=`<div class="zn"></div><div class="zm"></div><div class="zr"><button data-a="open">Открыть</button><button data-a="del" class="del">Удалить</button></div>`;
+    d.querySelector('.zn').textContent=(MI2[m.mode]||'')+' '+(m.name||'Точка на карте');
+    d.querySelector('.zm').textContent=`${fmtD(m.dist)} ${U().d} · ${fmtMin(m.dur)} · ${new Date(m.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}`;
+    d.onclick=async e=>{const a=e.target.dataset.a;if(!a)return;
+      if(a==='del'){savedR=savedR.filter(x=>x!==m);LS.set('savedRoutes',savedR);kv.del('ways',m.id).catch(()=>{});renderSaved()}
+      if(a==='open'){const R=await loadSaved(m.id);if(!R){toast('Маршрут не найден в памяти');return}closeAll();routeTo=null;if(S.mode!==m.mode)setMode(m.mode);
+        routeName=m.name;routeTo=m.to;routeVias=[];routeData={...R,saved:true,alts:[]};routeOpts=[routeData];routeSel=0;prepRoute();drawRouteOpts();showRoutePanel();setFollow(false);
+        map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]})}};
+    el.appendChild(d)})}
+function renderZones(){renderSaved();const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
   zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
     d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
       `<button data-a="upd">${z.st==='ok'?'Обновить всё заново':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
