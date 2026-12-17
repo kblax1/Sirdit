@@ -325,7 +325,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.27 бета';
+const VERSION='0.28 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -403,6 +403,7 @@ function onPos(p){
   if(acc<40){trail.push(ll);if(trail.length>8)trail.shift()}
   if(nav&&acc<40){const st=nav.stat;if(st.prev){const d=hav(st.prev,ll);if(d>3&&d<2000)st.driven+=d}st.prev=ll;if(kmh<250)st.max=Math.max(st.max,kmh)}
   if(nav)navUpdate(ll,kmh,acc);
+  if(!stPreT&&navigator.onLine)setTimeout(preloadStreets,8000);
   last={ll,t};
 }
 if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
@@ -727,13 +728,58 @@ function mergeNear(lists){const me=here(),out=[];
   for(const p of lists.flat()){if(!p)continue;p.d=hav(me,p.ll);
     if(!out.some(q=>q.name.toLowerCase()===p.name.toLowerCase()&&hav(q.ll,p.ll)<120))out.push(p)}
   return out.sort((a,b)=>a.d-b.d)}
+/* ---------- Улицы вокруг вас: подсказки адресов при наборе, работают офлайн ---------- */
+const ABBR={lane:'ln',street:'st',road:'rd',drive:'dr',avenue:'ave',av:'ave',boulevard:'blvd',court:'ct',place:'pl',highway:'hwy',parkway:'pkwy',circle:'cir',
+  terrace:'ter',trail:'trl',north:'n',south:'s',east:'e',west:'w',northeast:'ne',northwest:'nw',southeast:'se',southwest:'sw',mount:'mt',square:'sq',crescent:'cres',
+  expressway:'expy',freeway:'fwy',alley:'aly',point:'pt',heights:'hts',junction:'jct',creek:'crk',canyon:'cyn',ridge:'rdg',valley:'vly',view:'vw',route:'rte',
+  улица:'st',ул:'st',дорога:'rd',проспект:'ave'};
+const EXPAND={ln:'Lane',st:'Street',rd:'Road',dr:'Drive',ave:'Avenue',av:'Avenue',blvd:'Boulevard',ct:'Court',pl:'Place',hwy:'Highway',pkwy:'Parkway',cir:'Circle',ter:'Terrace',trl:'Trail'};
+const normTok=t=>t.toLowerCase().replace(/[.,#']/g,' ').split(/\s+/).filter(Boolean).map(w=>ABBR[w]||w);
+const expandAbbr=q=>q.replace(/\b(ln|st|rd|dr|ave|av|blvd|ct|pl|hwy|pkwy|cir|ter|trl)\b\.?/gi,m=>EXPAND[m.replace('.','').toLowerCase()]||m);
+const stCells=new Map(),stLoading=new Set();
+async function loadStreets(key,force,prio){if(stCells.has(key)&&!force)return true;if(stLoading.has(key))return false;
+  const saved=await kv.get('ways','st:'+key);if(saved&&!force){stCells.set(key,saved.d);return true}
+  if(!navigator.onLine)return false;stLoading.add(key);
+  const [x,y]=key.split('/').map(Number),bb=cellBox(x,y).map(v=>v.toFixed(5)).join(',');
+  const q=`[out:json][timeout:40];way["highway"]["name"]["highway"!~"^(footway|path|cycleway|steps|bridleway|corridor|platform|proposed|construction)$"](${bb});out tags center;`;
+  const js=await (prio?overpass(q):overpassBg(q));stLoading.delete(key);if(!js)return false;
+  const d={};js.elements.forEach(e=>{const n=e.tags.name,c=e.center;if(!n||!c)return;const pts=d[n]=d[n]||[];const p=[Math.round(c.lat*1e5)/1e5,Math.round(c.lon*1e5)/1e5];
+    if(!pts.some(q=>Math.abs(q[0]-p[0])<0.002&&Math.abs(q[1]-p[1])<0.0026))pts.push(p)});
+  stCells.set(key,d);await kv.put('ways',{id:'st:'+key,d,t:Date.now()});return true}
+function cellsAround(ll,km){const b=bboxAround(ll,km);return cellsIn({getNorth:()=>b[3],getSouth:()=>b[1],getWest:()=>b[0],getEast:()=>b[2]})}
+let stPreT=0;async function preloadStreets(){if(!last||Date.now()-stPreT<60000)return;stPreT=Date.now();for(const c of cellsAround(last.ll,8))await loadStreets(c)}
+/* «3568 bax», «3568 Baxter ln» → номер + подходящие улицы рядом */
+async function streetCandidates(q){const m=q.match(/^(\d{1,6}[a-z]?)\s+(.+)$/i);if(!m)return[];const num=m[1],qt=normTok(m[2]);if(!qt.length)return[];
+  const me=here(),cells=cellsAround(me,8);
+  const cur=cellsAround(me,1)[0];if(cur&&!stCells.has(cur))await loadStreets(cur,false,true);       // своя клетка — сразу
+  const out=[];
+  for(const c of cells){const d=stCells.get(c);if(!d)continue;
+    for(const [name,pts] of Object.entries(d)){const st=normTok(name),used=new Set();
+      const ok=qt.every((t,i)=>{const j=st.findIndex((w,k)=>!used.has(k)&&(i===qt.length-1?w.startsWith(t):(w===t||w.startsWith(t))));if(j<0)return false;used.add(j);return true});
+      if(!ok)continue;let best=pts[0],bd=hav(me,pts[0]);pts.forEach(p=>{const dd=hav(me,p);if(dd<bd){bd=dd;best=p}});
+      const ex=out.find(o=>o.street===name);if(ex){if(bd<ex.d){ex.d=bd;ex.ll=best}continue}
+      out.push({ll:best,d:bd,street:name,num,name:num+' '+name,kind:'Адрес',addr:'нажмите — найду дом',geo:true})}}
+  return out.sort((a,b)=>a.d-b.d).slice(0,6)}
+/* нажали на подсказку адреса — найти точный дом */
+async function resolveAddr(p){toast('Ищу дом '+p.name+'…',15000);const [lat,lon]=here();
+  const esc2=x=>x.replace(/["\\]/g,'');
+  let js=await overpass(`[out:json][timeout:15];nwr["addr:housenumber"="${esc2(p.num)}"]["addr:street"="${esc2(p.street)}"](around:25000,${lat},${lon});out center 1;`);
+  let e=js&&js.elements[0];
+  if(e){const ll=e.lat!=null?[e.lat,e.lon]:[e.center.lat,e.center.lon];$('toast').hidden=true;return{...p,ll,addr:[e.tags['addr:city'],e.tags['addr:state']].filter(Boolean).join(', '),kind:'Адрес',tags:e.tags,osm:{type:e.type,id:e.id},geo:false}}
+  try{const r=await nominatimAddr(p.num+' '+p.street);const hit=r.find(x=>x.kind==='Адрес')||r[0];
+    if(hit&&hav(hit.ll,p.ll)<5000){$('toast').hidden=true;return{...hit,name:p.name,geo:false}}}catch{}
+  toast('Точный дом не найден — показываю улицу',3500);return{...p,addr:'дом на карте не отмечен, показана улица',geo:false}}
+
 /* рядом → шире → весь мир, пока не найдётся */
 async function smartSearch(q,n,full){const digits=/^\d/.test(q);
-  const jobs=[photon(q,15,'',60).catch(()=>[])];if(digits)jobs.push(addrPrefix(q).catch(()=>[]));if(full&&digits)jobs.push(nominatimAddr(q).catch(()=>[]));
+  const qx=expandAbbr(q),jobs=[photon(qx,15,'',60).catch(()=>[])];if(digits)jobs.push(addrPrefix(q).catch(()=>[]),streetCandidates(q).catch(()=>[]));
+  if(full&&digits)jobs.push(nominatimAddr(qx).catch(()=>[]));
   let res=mergeNear(await Promise.all(jobs));
   if(digits)res.sort((a,b)=>(b.name.startsWith(q.split(' ')[0])?1:0)-(a.name.startsWith(q.split(' ')[0])?1:0)||a.d-b.d);
-  if(res.length<3){const wide=await photon(q,10,'',400).catch(()=>[]);res=mergeNear([res,wide])}
-  if(!res.length){const world=await photon(q,10).catch(()=>[]);res=mergeNear([world])}
+  // точный адрес из базы важнее догадки «номер + улица»
+  res=res.filter(p=>!p.geo||!res.some(o=>!o.geo&&o.name.toLowerCase().replace(/\s+/g,' ')===p.name.toLowerCase()));
+  if(res.length<3&&!(digits&&res.length)){const wide=await photon(qx,10,'',400).catch(()=>[]);res=mergeNear([res,wide])}
+  if(!res.length){const world=await photon(qx,10).catch(()=>[]);res=mergeNear([world])}
   return res.slice(0,n)}
 
 /* Подсказки при наборе */
@@ -742,7 +788,7 @@ function showCats(){sugBox.innerHTML='<div class="chips"></div>';
   CATS.forEach(c=>{const b=document.createElement('button');b.textContent=c.t;b.onclick=()=>{$('q').value=c.t;catSearch(c)};sugBox.firstChild.appendChild(b)});sugBox.hidden=false}
 function rowHTML(p,i){const t=p.tags||{};return `<span class="rn"><b>${esc(p.name)}</b><em>${p.d!=null?fmtDist(p.d):''}</em></span>
   <small>${esc([p.kind,cuisineRu(t.cuisine),p.addr].filter(Boolean).join(' · '))}</small>${t.opening_hours&&ohStatus(t.opening_hours)?'<small>'+openBadge(t.opening_hours)+'</small>':''}`}
-$('q').addEventListener('focus',()=>{if(!$('q').value.trim())showCats()});
+$('q').addEventListener('focus',()=>{preloadStreets();if(!$('q').value.trim())showCats()});
 $('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);if(!q){showCats();return}if(q.length<2)return;
   sugT=setTimeout(async()=>{const my=++sugN;const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
     let places=[];if(navigator.onLine){try{places=await smartSearch(q,8,false)}catch{}}if(my!==sugN||$('q').value.trim()!==q)return;
@@ -835,7 +881,7 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
     <div class="note">${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}</div>`;
   $('pRoute').onclick=()=>{closeSheets();routeName=p.name;makeRoute(p.ll)};
   if(fromList)$('pBack').onclick=()=>{openSheet('rsheet',false)}}
-async function openPlace(p,fromList){curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
+async function openPlace(p,fromList){if(p.geo){const r=await resolveAddr(p);Object.assign(p,r)}curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
   map.setView(p.ll,Math.max(map.getZoom(),16));map.panBy([0,Math.round(innerHeight*0.2)],{animate:false});
   renderPlace(p,fromList);openSheet('place',false);
   if(p.osm&&p.osm.id&&!p.tags&&navigator.onLine){const js=await overpass(`[out:json][timeout:10];${p.osm.type}(${p.osm.id});out tags center;`);
@@ -1070,11 +1116,11 @@ $('dlBtn').onclick=async()=>{if(dlRunning){dlRunning=false;return}const t=tileLi
   const next=async()=>{while(dlRunning&&t.length){const c=t.shift();try{const r=await fetch(L.Util.template(tpl,{s:'a',...c}),{mode:'cors'});if(!r.ok)fail++}catch{fail++}
     done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%'}};
   await Promise.all([next(),next(),next(),next()]);
-  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true)}ovDrawnKey='';drawOverlay()}}
+  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}ovDrawnKey='';drawOverlay()}}
   toast(dlRunning?(fail?`Готово, не скачалось: ${fail}`:'Район сохранён для офлайна'):'Загрузка остановлена');
   dlRunning=false;$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
 $('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
-  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();toast('Сохранённые карты удалены');storageInfo()};
+  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();toast('Сохранённые карты удалены');storageInfo()};
 async function storageInfo(){try{const c=await caches.open('sirdit-tiles'),n=(await c.keys()).length,e=await navigator.storage.estimate();
   $('storageInfo').textContent=`Сохранено плиток: ${n}. Занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`}catch{$('storageInfo').textContent=''}}
 
