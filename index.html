@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.68 бета';
+const VERSION='0.69 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1196,7 +1196,7 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     if(!got){try{got=await routeOffline(from,to,head)}catch(e){why=e&&e.message||''}}}finally{busyEnd(bid)}
   if(!got){if(!opt.quiet)toast(navigator.onLine?'Не удалось построить маршрут':({far:'Без интернета так далеко маршрут не построить',
       nostart:'Без интернета: рядом с началом пути нет скачанных дорог',nodest:'Без интернета: у точки назначения нет скачанных дорог — она за границей зоны?',
-      gap:'Без интернета: часть пути проходит вне скачанной зоны',noroute:'Без интернета не нашёл пути по скачанным дорогам'}[why]||
+      gap:'Без интернета не нашёл пути по скачанным дорогам. Возможно, нужный участок вне зоны — расширьте зону или постройте маршрут с интернетом',noroute:'Без интернета не нашёл пути по скачанным дорогам'}[why]||
       'Нет интернета, а дорог здесь нет в памяти телефона. Скачайте зону: ☰ → «Офлайн-карты»')+(why&&!['far','nostart','nodest','gap','noroute','nodata'].includes(why)?' ('+why+')':''),5500);
     rawEv('offRouteFail',why);return false}
   try{routeData=got;
@@ -1442,10 +1442,10 @@ function owCode(t,mode){const hw=t.highway;let ow=0;if(mode!=='foot'){if(/^(yes|
   if(mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}
   const priv=/^(no|private)$/.test(t.access||''),okv=v=>/^(yes|designated|permissive|destination)$/.test(v||'');   // 2 — проезд запрещён в этом режиме
   if(mode==='car'&&((priv&&!okv(t.motor_vehicle)&&!okv(t.motorcar))||t.motor_vehicle==='no'||t.motorcar==='no'))return 2;
-  if(mode==='bike'&&(t.bicycle==='no'||(priv&&!okv(t.bicycle))))return 2;
-  if(mode==='foot'&&(t.foot==='no'||(priv&&!okv(t.foot))))return 2;return ow}
+  if(mode==='bike'&&(t.bicycle==='no'||(priv&&!okv(t.bicycle))||(/^motorway/.test(hw)&&!okv(t.bicycle))))return 2;     // на автомагистраль — только где велосипедам явно можно
+  if(mode==='foot'&&(t.foot==='no'||(priv&&!okv(t.foot))||(/^motorway/.test(hw)&&!okv(t.foot))))return 2;return ow}
 /* одна схема дорог на все режимы: какие дороги годятся для маршрута и для имитации в каждом режиме */
-const RTHW={car:new Set((SIM_HW.car+'|service').split('|')),bike:new Set((SIM_HW.bike+'|footway|pedestrian').split('|')),foot:new Set(SIM_HW.foot.split('|'))};
+const RTHW={car:new Set((SIM_HW.car+'|service').split('|')),bike:new Set((SIM_HW.bike+'|footway|pedestrian|trunk_link|motorway|motorway_link').split('|')),foot:new Set((SIM_HW.foot+'|primary_link|secondary_link|tertiary_link|trunk|trunk_link|motorway|motorway_link').split('|'))};
 const SIMHW={car:new Set(SIM_HW.car.split('|')),bike:new Set(SIM_HW.bike.split('|')),foot:new Set(SIM_HW.foot.split('|'))};
 const ALLHW=[...new Set([...RTHW.car,...RTHW.bike,...RTHW.foot])].join('|'),MI={car:0,bike:1,foot:2};
 /* компактно: номера точек — Float64Array, координаты — Int32Array (×1e6), одностороннее/запрет — по режимам, название улицы */
@@ -1492,8 +1492,9 @@ async function loadBlock13(X,Y,how,pin){const kids=[];for(let dx=0;dx<4;dx++)for
 function xy13(ll){const n=2**13,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
 /* ---------- Маршрут без интернета: по сохранённой схеме дорог, считает сам телефон (A*) ---------- */
 const OFF_F={bike:{cycleway:.6,path:.8,track:1.2,footway:1.5,pedestrian:1.3,living_street:.9,residential:1,service:1.1,unclassified:1.1,tertiary:1.3,tertiary_link:1.3,
-    secondary:1.8,secondary_link:1.8,primary:2.5,primary_link:2.5,trunk:4},
-  foot:{footway:.9,path:.9,pedestrian:.9,steps:1.3,track:1,living_street:.95,residential:1,service:1,cycleway:1.1,unclassified:1.05,tertiary:1.1,secondary:1.2,primary:1.3}};
+    secondary:1.8,secondary_link:1.8,primary:2.5,primary_link:2.5,trunk:4,trunk_link:4,motorway:6,motorway_link:6},
+  foot:{footway:.9,path:.9,pedestrian:.9,steps:1.3,track:1,living_street:.95,residential:1,service:1,cycleway:1.1,unclassified:1.05,tertiary:1.1,secondary:1.2,primary:1.3,
+    primary_link:1.3,secondary_link:1.2,tertiary_link:1.1,trunk:3,trunk_link:3,motorway:8,motorway_link:8}};
 function offRate(m,av){const v=m==='bike'?S.pace/3.6:m==='foot'?1.33:0;                         // секунд на метр по типу дороги
   if(m==='car')return hw=>{let sp=(LIM[hw]||8)*0.85;if(hw==='service')sp=4;if(av.hwy&&/^(motorway|trunk)/.test(hw))sp/=4;return 1/sp};
   const F=OFF_F[m];return hw=>{let f=F[hw]??1.2;if(av.green&&/^(path|track|footway)$/.test(hw))f*=0.7;if(av.hwy&&/^(primary|trunk|secondary)/.test(hw))f*=2;return f/v}}
@@ -1556,14 +1557,14 @@ function offSteps(coords,edges){const steps=[{i:0,ll:coords[0],type:'depart',mod
   steps.push({i:coords.length-1,ll:coords[coords.length-1],type:'arrive',mod:'',name:''});return steps}
 async function routeOffline(from,to,head){const bid=busyStart('Строю маршрут без интернета');
   try{const pts=[from,...(routeVias||[]).map(v=>v.ll),to];const cov=await offEnsure(pts,bid);
-    if(G.nodes.size<5)throw new Error('nodata');let coords=[],steps=[],dur=0;
+    if(G.nodes.size<5)throw new Error('nodata');let coords=[],steps=[],dur=0,hwyM=0;
     for(let k=0;k<pts.length-1;k++){const L=await offLeg(pts[k],pts[k+1],k===0?head:null,bid,0.7+0.3*k/(pts.length-1),0.7+0.3*(k+1)/(pts.length-1));
       const st=offSteps(L.coords,L.edges),off=coords.length?coords.length-1:0;
       st.forEach((x,j)=>{if(k>0&&j===0)return;if(k<pts.length-2&&x.type==='arrive')return;steps.push({...x,i:x.i+off})});
-      coords=coords.length?coords.concat(L.coords.slice(1)):L.coords;dur+=L.cost}
+      coords=coords.length?coords.concat(L.coords.slice(1)):L.coords;dur+=L.cost;L.edges.forEach(e=>{if(/^(motorway|trunk)/.test(e.hw))hwyM+=e.len})}
     let dist=0;for(let i=1;i<coords.length;i++)dist+=hav(coords[i-1],coords[i]);
     if(S.mode==='bike')dur=dist/(S.pace/3.6);else if(S.mode==='foot')dur=dist/1.33;
-    return{coords,dist,dur,src:'офлайн',offline:true,partial:cov.miss>0,elev:null,steps,alts:[],hasHwy:false,hasToll:false,hwyM:0}}
+    return{coords,dist,dur,src:'офлайн',offline:true,partial:cov.miss>0,elev:null,steps,alts:[],hasHwy:hwyM>0,hasToll:false,hwyM}}
   finally{busyEnd(bid)}}
 /* вокруг точки: свой участок сразу, соседние — из памяти телефона или в фоне */
 async function roadsAround(ll,how){const [x,y]=rdXY(ll),m=G.mode;const ok=await loadTileC(x,y,m,how);

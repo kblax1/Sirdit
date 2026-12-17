@@ -1,5 +1,5 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.68';
+const VERSION = 'sirdit-app-0.69';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
