@@ -170,7 +170,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .simulating #simBar{display:flex}
 #simBar{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .simulating.simhid #simBar{display:none}
-.simroute .simdir,.simroute #simPilot{display:none}
+.simroute .simdir,.simroute #simPilot{display:none}#simPilot{display:none}
 #simFab{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(var(--bh,150px) + 10px);width:52px;height:52px;border-radius:50%;font-size:22px;display:none}
 .simulating.simhid #simFab{display:grid}.simulating #navEnd{display:none!important}
 .simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -385,7 +385,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.44 бета';
+const VERSION='0.45 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1006,7 +1006,7 @@ function parseTrip(trip){if(!trip)return null;const legs=trip.legs,sm=trip.summa
   legs.forEach(l=>{const c=decode6(l.shape),off=coords.length;coords=coords.concat(c);(l.maneuvers||[]).forEach(m=>man.push({...m,begin_shape_index:m.begin_shape_index+off}));if(Array.isArray(l.elevation))elev=elev.concat(l.elevation)});
   const hwyM=man.reduce((a,m)=>a+(m.highway?m.length*1000:0),0);
   return{coords,dist:sm.length*1000,dur:sm.time,src:'Valhalla',elev:elev.length?elev:null,elevStep:30,hwyM,hasHwy:!!sm.has_highway||hwyM>0,hasToll:!!sm.has_toll,
-    steps:man.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,
+    steps:man.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,spd:m.time>0?m.length*1000/m.time:null,
       name:(m.street_names||[])[0]||'',text:(m.instruction||'').replace(/\.$/,''),verbal:(m.verbal_pre_transition_instruction||m.instruction||'').replace(/\.$/,'')}})}}
 async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${(routeVias||[]).map(v=>v.ll[1]+','+v.ll[0]+';').join('')}${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
   const js=await getJSON(u+((routeVias||[]).length?'':'&alternatives=2'),{},20000);if(!js.routes||!js.routes[0])throw 0;
@@ -1261,7 +1261,7 @@ async function roadsAround(ll,how){const [x,y]=rdXY(ll),m=G.mode;const ok=await 
   const nb=[[fx<0.5?-1:1,0],[0,fy<0.5?-1:1],[fx<0.5?-1:1,fy<0.5?-1:1]];                       // ближайшие соседи
   for(const [dx,dy] of nb)loadTileC(x+dx,y+dy,m,how==='quick'?'bg':how);return ok}
 /* дороги впереди по ходу — заранее (из памяти телефона или с сервера) */
-function simPrefetch(p){if(!sim||sim.routeOnly)return;roadsAround(dest(p,heading,350),'bg')}
+function simPrefetch(p){if(!sim||sim.tr)return;roadsAround(dest(p,heading,350),'bg')}
 /* куда ведёт ребро дальше (~30 м по продолжению) — для угла поворота */
 function walkAhead(e,m){let cur=e,acc=e.len,n=0;while(acc<m&&n<40){const nx=cur.to.e.filter(x=>x.key!==cur.key);if(nx.length!==1)break;cur=nx[0];acc+=cur.len;n++}return cur.to.ll}
 function cands(B,inE){return B.e.filter(x=>x.ok&&x.key!==inE.key)}
@@ -1283,7 +1283,47 @@ function simAhead(){let e=sim.edge,d=e.len-sim.s,n=0;
   return{d,node:null}}
 function signNear(ll){const d=sigCells.get(cellOf(ll[0],ll[1]).join('/'));if(!d)return null;
   for(const p of d)if((p[2]==='s'||p[2]==='t')&&Math.abs(p[0]-ll[0])<0.00016&&Math.abs(p[1]-ll[1])<0.0002)return p[2];return null}
-function simPos(){const e=sim.edge,f=e.len?sim.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
+/* ---------- Езда по линии маршрута: лёгкий режим, без загрузки дорог ---------- */
+function trCum(R){if(!R.cum){const c=R.coords,cum=[0];for(let i=1;i<c.length;i++)cum.push(cum[i-1]+hav(c[i-1],c[i]));R.cum=cum}return R.cum}
+function trIdx(R,d){const cum=trCum(R);let lo=0,hi=cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(cum[m]<=d)lo=m;else hi=m}return lo}
+function trAt(R,d){const c=R.coords,cum=trCum(R);d=Math.max(0,Math.min(d,cum[cum.length-1]));const i=trIdx(R,d),j=Math.min(i+1,c.length-1),L=cum[j]-cum[i],f=L>0?(d-cum[i])/L:0;
+  return[c[i][0]+(c[j][0]-c[i][0])*f,c[i][1]+(c[j][1]-c[i][1])*f]}
+/* повороты маршрута по его форме (угол на ±12 м) — для торможения перед ними */
+function trTurns(R){if(R._tt)return R._tt;const c=R.coords,cum=trCum(R),n=c.length,raw=[];let a=0,b=1;
+  for(let i=1;i<n-1;i++){while(a<i-1&&cum[i]-cum[a+1]>=12)a++;if(b<=i)b=i+1;while(b<n-1&&cum[b]-cum[i]<12)b++;
+    const ang=angDiff(brg(c[i],c[b]),brg(c[a],c[i]));if(Math.abs(ang)>30)raw.push({at:cum[i],ang})}
+  const out=[];for(const t of raw){const p=out[out.length-1];if(p&&t.at-p.at<25){if(Math.abs(t.ang)>Math.abs(p.ang))p.ang=t.ang}else out.push({...t})}
+  return R._tt=out}
+/* ближайшая к точке позиция на маршруте (с учётом направления) */
+function trAnchor(R,ll,hdg){const c=R.coords,cum=trCum(R),k=Math.cos(ll[0]*Math.PI/180);let best=null;
+  for(let i=0;i<c.length-1;i++){const ax=(c[i][1]-ll[1])*k,ay=c[i][0]-ll[0],dx=(c[i+1][1]-c[i][1])*k,dy=c[i+1][0]-c[i][0],L2=dx*dx+dy*dy;
+    let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const dist=Math.hypot(ax+t*dx,ay+t*dy)*111000;if(dist>60)continue;
+    const ang=hdg!=null&&L2?Math.abs(angDiff(brg(c[i],c[i+1]),hdg)):0,sc=dist+ang*0.3;if(!best||sc<best.sc)best={sc,dist,ang,d:cum[i]+t*(cum[i+1]-cum[i])}}
+  return best}
+function trMake(R,d){trTurns(R);return{R,d,sg:null,sgT:0}}
+function trLimit(tr){if(G.mode!=='car')return simLimit('');const R=tr.R,all=R.all||[];let v=null;
+  for(let i=all.length-1;i>=0;i--)if(all[i].at<=tr.d+1){v=all[i].spd;break}
+  if(!v)v=R.dur>0?R.dist/R.dur:11;return Math.max(4,Math.min(31,v*1.05))}
+/* знаки STOP и светофоры прямо на маршруте впереди */
+function trSign(tr){const R=tr.R,c=R.coords,cum=trCum(R),p=trAt(R,tr.d),k=Math.cos(p[0]*Math.PI/180),i0=trIdx(R,tr.d);let best=null;
+  for(const key of cellsAround(p,0.4)){const pts=sigCells.get(key);if(!pts)continue;
+    for(const s of pts){if(s[2]!=='s'&&s[2]!=='t')continue;const id=s[0]+','+s[1];if(sim.passed.has(id))continue;
+      for(let i=i0;i<c.length-1&&cum[i]<tr.d+250;i++){const ax=(c[i][1]-s[1])*k,ay=c[i][0]-s[0],dx=(c[i+1][1]-c[i][1])*k,dy=c[i+1][0]-c[i][0],L2=dx*dx+dy*dy;
+        let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));if(Math.hypot(ax+t*dx,ay+t*dy)*111000>8)continue;
+        const at=cum[i]+t*(cum[i+1]-cum[i]);if(at>tr.d-1&&(!best||at<best.at))best={at,type:s[2],id};break}}}
+  return best}
+function trAhead(tr){const R=tr.R,cum=trCum(R),tot=cum[cum.length-1],P=SIMP[G.mode];let d=tot-tr.d,vt=0,kind='end',sg=null;
+  const t=R._tt.find(x=>x.at>tr.d+0.5&&x.at-tr.d<400);if(t&&t.at-tr.d<d){d=t.at-tr.d;vt=Math.abs(t.ang)>=60?P.turn:P.turn*1.6;kind=t.ang>0?'направо':'налево'}
+  if(tr.sg&&tr.sg.at-tr.d<d&&tr.sg.at>=tr.d-1){d=Math.max(0,tr.sg.at-tr.d);vt=0;kind='знак';sg=tr.sg}
+  return{d,vt,kind,sg}}
+/* свернуть с маршрута: подгружаем дороги вокруг и переходим на «свободную» езду */
+async function simDeviate(){if(!sim||!sim.tr||sim.devLoading)return;sim.devLoading=true;simInfoTr();
+  if(G.mode!==S.mode||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=S.mode}
+  const p0=trAt(sim.tr.R,sim.tr.d);const ok=await roadsAround(p0,'quick');if(!sim)return;sim.devLoading=false;
+  if(!sim.tr||!sim.choice)return;const p=trAt(sim.tr.R,sim.tr.d),sn=ok&&snapTo(p,heading);
+  if(!sn||sn.d>25){sim.choice=null;toast(navigator.onLine?'Не удалось загрузить дороги — еду дальше по маршруту':'Нет интернета — сворачивать можно только по маршруту');return}
+  sim.edge=sn.e;sim.s=sn.s;sim.tr=null;sim.offT=Date.now()}
+function simPos(){if(sim.tr)return trAt(sim.tr.R,sim.tr.d);const e=sim.edge,f=e.len?sim.s/e.len:0;return[e.from.ll[0]+(e.to.ll[0]-e.from.ll[0])*f,e.from.ll[1]+(e.to.ll[1]-e.from.ll[1])*f]}
 function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
   for(const a of G.nodes.values()){if(Math.abs(a.ll[0]-ll[0])>0.004||Math.abs(a.ll[1]-ll[1])>0.005)continue;
     for(const e of a.e){if(!e.ok)continue;const ax=(a.ll[1]-ll[1])*k,ay=a.ll[0]-ll[0],bx=(e.to.ll[1]-ll[1])*k,by=e.to.ll[0]-ll[0],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
@@ -1293,48 +1333,59 @@ function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
 function buildRouteGraph(c){G.nodes.clear();G.tiles.clear();G.routeOnly=true;
   const hw=G.mode==='car'?'residential':G.mode==='bike'?'cycleway':'footway';
   addWay({id:-1,nodes:c.map((_,i)=>-(i+2)),geometry:c.map(p=>({lat:p[0],lon:p[1]})),tags:{highway:hw,oneway:G.mode==='car'?'yes':'no'}})}
-async function startSim(){if(!routeData){toast('Сначала постройте маршрут');return}if(!navigator.onLine){toast('Для загрузки дорог нужен интернет');return}
-  if(sim)stopSim();if(G.mode!==S.mode||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=S.mode}
-  const c=routeData.coords,st=c[0];let k=1;while(k<c.length-1&&hav(st,c[k])<40)k++;const dir=brg(st,c[k]);   // направление первых ~40 м маршрута
-  toast('Загружаю дороги вокруг…',50000);let routeOnly=false;
-  let sn=(await roadsAround(st,'quick'))&&snapTo(st,dir);
-  if(!sn){routeOnly=true;buildRouteGraph(c);sn=snapTo(st,dir)}             // сервер дорог не ответил — едем точно по маршруту
-  if(!sn){toast('Не получилось начать имитацию');return}
-  toast(routeOnly?'Сервер дорог не ответил — еду точно по маршруту, без выбора поворотов':'Поехали!',routeOnly?4500:1200);
-  for(const ce of cellsAround(st,3))loadSig(ce);
-  sim={orig:routeData,lastOn:st,routeOnly,edge:sn.e,s:sn.s,v:0,mult:1,auto:LS.get('simAuto',true),pilot:LS.get('simPilot',false),choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
-  const p=simPos();last={ll:p,t:Date.now()};heading=brg(sn.e.from.ll,sn.e.to.ll);
+async function startSim(){if(!routeData){toast('Сначала постройте маршрут');return}
+  if(sim)stopSim();if(G.mode!==S.mode||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=S.mode}const R=routeData;trCum(R);
+  for(const ce of cellsAround(R.coords[0],3))loadSig(ce);
+  sim={orig:R,lastOn:R.coords[0],tr:trMake(R,0),edge:null,s:0,v:0,mult:1,auto:LS.get('simAuto',true),pilot:true,choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
+  const p=simPos();last={ll:p,t:Date.now()};heading=brg(p,trAt(R,8));toast('Поехали!',1200);
   document.body.classList.add('simulating');simHidden(LS.get('simHidden',false));simUI();startNav(false);sim.timer=setInterval(simTick,100)}
 function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating','simroute');if(nav&&!s.finishing)endNav();
   lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
-function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode],e0=sim.edge,lim=simLimit(e0.hw);
-  const ah=simAhead();let target=sim.auto?lim:null;
-  if(ah.node){const pk=ah.p;let vt=lim;if(!pk||pk.kind==='u')vt=0.8;else if(Math.abs(pk.ang)>35)vt=Math.min(vt,P.turn);
-    const sg=G.mode!=='foot'&&!sim.passed.has(ah.node.id)?signNear(ah.node.ll):null;if(sg)vt=0;
-    if(sim.auto&&vt<sim.v){const need=(sim.v*sim.v-vt*vt)/(2*P.brk);if(ah.d<=need+4)target=Math.min(target,vt)}
-    if(sg&&sim.auto&&ah.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ah.node.id);
-      sim.waitUntil=now+(sg==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}
+function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode];let tr=sim.tr;
+  if(tr&&routeData&&tr.R!==routeData){const an=trAnchor(routeData,trAt(tr.R,tr.d),heading);if(an){tr=sim.tr=trMake(routeData,an.d)}else{tr.R=routeData;}}   // маршрут перестроен
+  let lim,ah=null,ta=null,target;
+  if(tr){lim=trLimit(tr);if(sim.tick%5===0){tr.sg=trSign(tr)}if(sim.tick%100===0)for(const ce of cellsAround(trAt(tr.R,tr.d),1))loadSig(ce);
+    ta=trAhead(tr);target=sim.auto?lim:null;
+    if(sim.auto&&ta.vt<sim.v){const need=(sim.v*sim.v-ta.vt*ta.vt)/(2*P.brk);if(ta.d<=need+4)target=Math.min(target,ta.vt)}
+    if(ta.sg&&G.mode!=='foot'&&sim.auto&&ta.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ta.sg.id);tr.sg=null;
+      sim.waitUntil=now+(ta.sg.type==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}
+  else{const e0=sim.edge;lim=simLimit(e0.hw);ah=simAhead();target=sim.auto?lim:null;
+    if(ah.node){const pk=ah.p;let vt=lim;if(!pk||pk.kind==='u')vt=0.8;else if(Math.abs(pk.ang)>35)vt=Math.min(vt,P.turn);
+      const sg=G.mode!=='foot'&&!sim.passed.has(ah.node.id)?signNear(ah.node.ll):null;if(sg)vt=0;
+      if(sim.auto&&vt<sim.v){const need=(sim.v*sim.v-vt*vt)/(2*P.brk);if(ah.d<=need+4)target=Math.min(target,vt)}
+      if(sg&&sim.auto&&ah.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ah.node.id);
+        sim.waitUntil=now+(sg==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}}
   if(sim.waitUntil){if(now<sim.waitUntil)sim.v=0;else sim.waitUntil=0}
   if(!sim.waitUntil){
     if(sim.gas)sim.v+=P.acc*dt;else if(sim.brake)sim.v-=P.hard*dt;
     else if(target!=null){if(sim.v<target)sim.v=Math.min(target,sim.v+P.acc*dt);else sim.v=Math.max(target,sim.v-P.brk*dt)}else sim.v-=0.4*dt;
     sim.v=Math.max(0,Math.min(sim.v,lim*1.3));
-    let rem=sim.v*dt,guard=0;
-    while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
-      rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;}}
-  const p=simPos(),kmh=sim.v*3.6;heading=brg(sim.edge.from.ll,sim.edge.to.ll);if(sim.tick%10===0)simPrefetch(p);moving=kmh>1||driving;lastKmh=kmh;
+    if(tr){const tot=trCum(tr.R)[tr.R.cum.length-1];tr.d+=sim.v*dt;if(tr.d>=tot){tr.d=tot;sim.v=0}}
+    else{let rem=sim.v*dt,guard=0;
+      while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
+        rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;}}}
+  const p=simPos(),kmh=sim.v*3.6;
+  if(tr)heading=brg(trAt(tr.R,tr.d-3),trAt(tr.R,tr.d+8));else heading=brg(sim.edge.from.ll,sim.edge.to.ll);
+  if(!tr&&sim.tick%10===0){simPrefetch(p);                                     // снова на маршруте — дальше едем по его линии
+    if(!sim.choice&&routeData&&now-(sim.offT||0)>2500){const an=trAnchor(routeData,p,heading);if(an&&an.dist<8&&an.ang<30){sim.tr=trMake(routeData,an.d)}}}
+  moving=kmh>1||driving;lastKmh=kmh;
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(p);setArrow();if(driving&&headUp&&follow)rotateTo(-heading);if(follow)placeMap(p,kmh,false);
   const v=kmh*U().k;$('spd').textContent=v<1?'0':v.toFixed(v<10?1:0);
   if(now-sim.lastGps>=1000){sim.lastGps=now;onPos({coords:{latitude:p[0],longitude:p[1],accuracy:5,speed:sim.v,heading},timestamp:now},true)}
-  if(++sim.tick%3===0)simInfo(ah)}
-function simInfo(ah){const nm=ah.node&&ah.p;let t='Прямая дорога';
+  if(!sim)return;if(++sim.tick%3===0){if(sim.tr)simInfoTr(ta);else simInfo(ah)}}
+function simInfoTr(ta){if(!sim||!sim.tr)return;ta=ta||trAhead(sim.tr);
+  let t=sim.devLoading?'Ищу дороги, чтобы свернуть…':sim.choice?'Сверну '+{L:'налево',R:'направо',S:'прямо'}[sim.choice]+' на ближайшем перекрёстке':
+    'Еду по маршруту'+(ta.kind==='end'?'':ta.kind==='знак'?' · знак через '+fmtDist(ta.d):' · '+ta.kind+' через '+fmtDist(ta.d));
+  if(sim.waitUntil)t='Стою у знака / светофора…';$('simInfo').textContent=t;
+  ['L','S','R'].forEach(k=>{$('sim'+k).disabled=false;$('sim'+k).classList.toggle('on',sim.choice===k)})}
+function simInfo(ah){if(!ah)return;const nm=ah.node&&ah.p;let t='Прямая дорога';
   if(ah.node){const k=!nm?'стоп':nm.kind==='u'?'разворот':Math.abs(nm.ang)<35?'прямо':nm.ang>0?'направо':'налево';
     t=(ah.inE&&cands(ah.node,ah.inE).length?'Перекрёсток':'Тупик')+' через '+fmtDist(ah.d)+' → '+k+(sim.choice?' (ваш выбор)':sim.pilot&&nav?' (автопилот)':'')}
   if(sim.waitUntil)t='Стою у знака / светофора…';$('simInfo').textContent=t;
   const o=(ah.p&&ah.p.opts)||[];$('simL').disabled=!o.some(x=>x.ang<-25);$('simR').disabled=!o.some(x=>x.ang>25);$('simS').disabled=!o.some(x=>Math.abs(x.ang)<35);
   ['L','S','R'].forEach(k=>$('sim'+k).classList.toggle('on',sim.choice===k))}
-function simUI(){document.body.classList.toggle('simroute',!!sim.routeOnly);$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
-['L','S','R'].forEach(k=>$('sim'+k).onclick=()=>{if(!sim)return;sim.choice=sim.choice===k?null:k;simInfo(simAhead())});
+function simUI(){$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
+['L','S','R'].forEach(k=>$('sim'+k).onclick=()=>{if(!sim)return;sim.choice=sim.choice===k?null:k;if(sim.tr){if(sim.choice)simDeviate();simInfoTr()}else simInfo(simAhead())});
 const hold=(id,key)=>{const b=$(id),on=v=>e=>{if(sim){sim[key]=v;if(v)e.preventDefault()}};
   b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,on(false)))};
 hold('simGas','gas');hold('simBrake','brake');
@@ -1343,13 +1394,9 @@ $('simPilot').onclick=()=>{if(!sim)return;sim.pilot=!sim.pilot;LS.set('simPilot'
 $('simMult').onclick=()=>{if(!sim)return;const v=[1,2,4];sim.mult=v[(v.indexOf(sim.mult)+1)%v.length];simUI()};
 $('simStop').onclick=()=>{stopSim();if(routeData)showRoutePanel()};
 /* «На маршрут»: вернуть машину на исходный маршрут — туда, где съехали, носом по маршруту */
-async function simBackToRoute(){if(!sim||!sim.orig)return;const R=sim.orig,c=R.coords,t=sim.lastOn||c[0];
-  let k=0,bd=1e9;c.forEach((p,i)=>{const d=hav(p,t);if(d<bd){bd=d;k=i}});let j=k;while(j<c.length-1&&hav(c[k],c[j])<40)j++;
-  const dir=brg(c[k],c[Math.max(j,k+1)]||c[k]);toast('Возвращаю на маршрут…',8000);
-  if(!sim.routeOnly)await roadsAround(c[k],'quick');let sn=snapTo(c[k],dir);if(!sim)return;
-  if(!sn){toast('Не нашёл дорогу у маршрута');return}
-  sim.edge=sn.e;sim.s=sn.s;sim.v=0;sim.choice=null;sim.waitUntil=0;
-  const p=simPos();heading=brg(sn.e.from.ll,sn.e.to.ll);last={ll:p,t:Date.now()};
+function simBackToRoute(){if(!sim||!sim.orig)return;const R=sim.orig,an=trAnchor(R,sim.lastOn||R.coords[0],null);const d=an?an.d:0;
+  sim.tr=trMake(R,d);sim.edge=null;sim.v=0;sim.choice=null;sim.waitUntil=0;sim.devLoading=false;
+  const p=simPos();heading=brg(p,trAt(R,d+8));last={ll:p,t:Date.now()};
   routeData=R;routeOpts=[R];routeSel=0;prepRoute();drawRouteOpts();const n0=nav?nav.stat.reroutes:0;startNav(true);if(nav)nav.stat.reroutes=n0;
   setFollow(true);curZoomBand=null;placeMap(p,0,false);if(headUp)rotateTo(-heading,true);toast('Вы снова на маршруте',1800)}
 $('simBack').onclick=simBackToRoute;
