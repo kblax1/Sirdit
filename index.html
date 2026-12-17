@@ -415,7 +415,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.54 бета';
+const VERSION='0.55 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1158,23 +1158,41 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
   catch{if(!opt.quiet)toast('Не удалось построить маршрут');return false}}
-function clearRoute(){routeOpts=[];routeSel=0;altLayer.clearLayers();routeFrom=null;routeVias=[];routeNoAuto=false;drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
+function clearRoute(){corridorStop();routeOpts=[];routeSel=0;altLayer.clearLayers();routeFrom=null;routeVias=[];routeNoAuto=false;drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
 /* ---------- Заранее сохранить дороги и карту вдоль маршрута — чтобы без связи в дороге всё работало ---------- */
 let corrT=0,corrRun=0;function corridorSoon(r){clearTimeout(corrT);corrT=setTimeout(()=>corridor(r),2500)}
-async function corridor(r){if(!navigator.onLine||!r||!r.coords||S.corr===0)return;const my=++corrRun,c=r.coords;
-  const samp=[];let acc=0;samp.push(c[0]);for(let i=1;i<c.length;i++){acc+=hav(c[i-1],c[i]);if(acc>=150){samp.push(c[i]);acc=0}}samp.push(c[c.length-1]);
-  if(samp.length>1500)return;                                                       // больше ~200 км — не качаем
-  const B=new Map();for(const p of samp)for(const [dx,dy] of [[0,0],[900,0],[-900,0],[0,900],[0,-900]]){const q=dest(dest(p,90,dx),0,dy),[X,Y]=xy13(q);B.set(X+'/'+Y,[X,Y])}
-  const T=new Set(),tpl=STYLES[curStyle].url;for(const p of samp)for(const z of [14,15,16,17]){const n=2**z,r0=p[0]*Math.PI/180,x=Math.floor((p[1]+180)/360*n),y=Math.floor((1-Math.log(Math.tan(r0)+1/Math.cos(r0))/Math.PI)/2*n),w=z===17?1:0;
-    for(let dx=-w;dx<=w;dx++)for(let dy=-w;dy<=w;dy++)T.add(z+'/'+(x+dx)+'/'+(y+dy))}
-  const tl=[...T].slice(0,2500),tot=B.size+tl.length;let done=0;const bid=busyStart('Сохраняю дороги и карту вдоль маршрута',0);
-  try{for(const [X,Y] of B.values()){if(my!==corrRun||!navigator.onLine)return;await loadBlock13(X,Y,'bg',true);busySet(bid,null,++done/tot)}
-    const cache=await caches.open('sirdit-tiles').catch(()=>null);
-    const next=async()=>{while(tl.length&&my===corrRun&&navigator.onLine){const [z,x,y]=tl.shift().split('/').map(Number),u=L.Util.template(tpl,{s:'a',z,x,y});
-      try{if(!(cache&&await cache.match(u.replace(/\/\/[abcd]\./,'//'))))await fetch(u,{mode:'cors'})}catch{}busySet(bid,null,++done/tot)}};
-    await Promise.all([next(),next()])}finally{busyEnd(bid);storageInfo&&storageInfo()}}
+function corridorStop(){clearTimeout(corrT);corrRun++}
+/* несколько участков ~1 км одним небольшим запросом — каждый участок скачан целиком */
+async function loadTilesBatch(keys,pin){if(!navigator.onLine||!keys.length)return false;
+  const q='[out:json][timeout:30];('+keys.map(k=>{const [x,y]=k.split('/').map(Number);return `way["highway"~"^(${ALLHW})$"](${rdBB(x,y).map(v=>v.toFixed(5)).join(',')});`}).join('')+');out body geom qt;';
+  const js=await overpassRaw(q,35000,1,'Дороги вдоль маршрута');if(!js)return false;
+  const {ways}=encWays(js.elements),bk=new Map(keys.map(k=>[k,[]]));
+  for(const w of ways){const seen=new Set();for(let i=0;i<w.n.length;i++){const [x,y]=rdXY([w.c[2*i]/1e6,w.c[2*i+1]/1e6]),k=x+'/'+y;if(!seen.has(k)&&bk.has(k)){seen.add(k);bk.get(k).push(w)}}}
+  for(const [k,ws] of bk){const key='rd2:'+k,bytes=ws.reduce((s,w)=>s+w.n.byteLength+w.c.byteLength+30+(w.nm||'').length*2,0);
+    try{await kv.put('ways',{id:key,w:ws,t:Date.now()});await rdTouch(key,bytes,pin)}catch{}rdAdd(key,ws)}return true}
+async function corridor(r){if(!navigator.onLine||!r||!r.coords||S.corr===0)return;const my=++corrRun,c=r.coords,live=()=>my===corrRun&&navigator.onLine;
+  const samp=[c[0]];let acc=0;for(let i=1;i<c.length;i++){acc+=hav(c[i-1],c[i]);if(acc>=60){samp.push(c[i]);acc=0}}samp.push(c[c.length-1]);
+  if(samp.length>3000)return;                                                       // больше ~180 км — не качаем
+  // дороги: участки, через которые идёт линия, и соседние (~±500 м)
+  const ix=rdIndex(),need=[],seen=new Set();for(let i=0;i<samp.length;i+=3){const p=samp[i];
+    for(const [dx,dy] of [[0,0],[500,0],[-500,0],[0,500],[0,-500]]){const [x,y]=rdXY(dest(dest(p,90,dx),0,dy)),k=x+'/'+y;if(seen.has(k))continue;seen.add(k);
+      if(ix['rd2:'+k])rdTouch('rd2:'+k,null,true);else need.push(k)}}
+  // карта: плитки под самой линией
+  const T=new Set(),tpl=STYLES[curStyle].url;samp.forEach((p,i)=>{for(const z of [14,15,16,17]){if(z<17&&i%3)continue;const n=2**z,r0=p[0]*Math.PI/180;
+    T.add(z+'/'+Math.floor((p[1]+180)/360*n)+'/'+Math.floor((1-Math.log(Math.tan(r0)+1/Math.cos(r0))/Math.PI)/2*n))}});
+  const cache=await caches.open('sirdit-tiles').catch(()=>null),tl=[];
+  for(const t of T){const [z,x,y]=t.split('/').map(Number),u=L.Util.template(tpl,{s:'a',z,x,y});if(!(cache&&await cache.match(u.replace(/\/\/[abcd]\./,'//'))))tl.push(u)}
+  const batches=[];for(let i=0;i<need.length;i+=8)batches.push(need.slice(i,i+8));
+  const tot=batches.length+tl.length;if(!tot)return;let done=0,fail=0;
+  const bid=busyStart('Сохраняю вдоль маршрута',0),upd=()=>busySet(bid,`Сохраняю вдоль маршрута ${done}/${tot}`,done/tot);upd();
+  try{for(const bt of batches){if(!live())return;while(opPrio&&live())await sleep(500);if(!(await loadTilesBatch(bt,true)))fail++;done++;upd();if(fail>=3)break}   // сервер не отвечает — не мучаем
+    done=batches.length;upd();
+    const next=async()=>{while(tl.length&&live()){const u=tl.shift();try{await fetch(u,{mode:'cors'})}catch{}done++;upd()}};
+    await Promise.all([next(),next(),next(),next()]);
+    if(live()&&fail)toast(fail>=3?'Сервер дорог не отвечает — дороги вдоль маршрута сохранены не все':'Часть дорог вдоль маршрута не скачалась',3500)}
+  finally{busyEnd(bid);try{storageInfo()}catch{}}}
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
 const DIR={left:'налево',right:'направо','slight left':'плавно налево','slight right':'плавно направо','sharp left':'резко налево','sharp right':'резко направо',straight:'прямо',uturn:'на разворот'};
 function stepText(s){if(s.text)return s.text;const on=s.name?' на '+s.name:'',d=DIR[s.mod]||'';
