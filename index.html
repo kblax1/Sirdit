@@ -323,7 +323,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.21 бета';
+const VERSION='0.22 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -430,14 +430,21 @@ function dest(ll,brg,m){const R=6371000,r=Math.PI/180,b=brg*r,la=ll[0]*r,lo=ll[1
 const ZOOM_CURVE={car:[[0,17.75],[15,17.5],[35,16.75],[60,15.75],[90,15],[120,14.5]],bike:[[0,18.25],[8,18],[15,17.5],[25,17]],foot:[[0,18.75],[4,18.5],[7,18.25]]};
 function driveZoom(kmh,mode=S.mode){const c=ZOOM_CURVE[mode]||ZOOM_CURVE.car;if(kmh<=c[0][0])return c[0][1];
   for(let i=1;i<c.length;i++)if(kmh<=c[i][0]){const [a,za]=c[i-1],[b,zb]=c[i];return za+(zb-za)*(kmh-a)/(b-a)}return c[c.length-1][1]}
-function smoothZoom(st,kmh,mode,f){const t=driveZoom(kmh,mode);st.z=st.z==null?t:st.z+(t-st.z)*f;const q=Math.round(st.z*4)/4;
-  if(st.q==null||Math.abs(q-st.q)>=0.25){if(st.q!=null&&q!==st.q)st.n=(st.n||0)+1;st.q=q}return st.q}
+/* настроено по реальным поездкам: шаг 0,5; отдаляет быстро (разгон), приближает медленно; не чаще раза в 6 с;
+   при навигации перед поворотом приближает заранее */
+function smoothZoom(st,kmh,mode,now,minZ){let t=driveZoom(kmh,mode);if(minZ&&minZ>t)t=minZ;
+  const dt=st.tm==null?1:Math.max(0,Math.min(30,now-st.tm));st.tm=now;
+  if(st.z==null){st.z=t;st.q=Math.round(t*2)/2;st.lc=now;return st.q}
+  const f0=t<st.z?0.25:(minZ&&t===minZ?0.35:0.06);st.z+=(t-st.z)*(1-Math.pow(1-f0,dt));
+  if(Math.abs(st.z-st.q)>=0.5&&now-st.lc>=6){st.q+=st.z>st.q?0.5:-0.5;st.n=(st.n||0)+1;st.lc=now}
+  return st.q}
 const liveZ={};
-function placeMap(ll,kmh,animate){const z=driving?smoothZoom(liveZ,kmh,S.mode,0.35):autoZoom(kmh);
+function turnZoom(){if(!nav||nav.nextDist==null)return null;const near=S.mode==='car'?250:80;return nav.nextDist<near?(S.mode==='car'?17.5:18.5):null}
+function placeMap(ll,kmh,animate){const z=driving?smoothZoom(liveZ,kmh,S.mode,Date.now()/1000,turnZoom()):autoZoom(kmh);
   if(!driving){if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false});return}
   const mpp=156543.03*Math.cos(ll[0]*Math.PI/180)/2**z,ahead=innerHeight*0.2*mpp;   // вы внизу экрана, впереди больше дороги
   const c=dest(ll,-bearing(),ahead);
-  $('liveZoom').textContent='· масш. '+z.toFixed(2).replace(/0$/,'').replace(/\.0$/,'');
+  $('liveZoom').textContent='· масш. '+String(z).replace('.',',');
   if(z!==curZoomBand){curZoomBand=z;map.setView(c,z,{animate:true,duration:.6})}else map.setView(c,z,{animate:!!animate,pan:{duration:.8,easeLinearity:1}})}
 function updateMe(ll,kmh,gpsHead,acc){
   const minV={car:6,bike:4,foot:2.5}[S.mode];moving=kmh>=minV;
@@ -451,7 +458,7 @@ function onOrient(e){let a=e.webkitCompassHeading!=null?e.webkitCompassHeading:(
   if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp)rotateTo(-a);else setArrow()}}
 let orientOn=false;function orient(on){if(on===orientOn)return;orientOn=on;const ev='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
   if(on)addEventListener(ev,onOrient);else{removeEventListener(ev,onOrient);compassHead=null}}
-function enterDrive(){if(driving)return;driving=true;liveZ.z=liveZ.q=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
+function enterDrive(){if(driving)return;driving=true;liveZ.z=liveZ.q=liveZ.tm=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
   $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
   keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
   if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
@@ -552,7 +559,7 @@ function startReplay(r){closeAll();if(nav)return;exitDrive();clearSearch();
 function rpViewSync(){$('rpViewBtn').textContent=rp.cam?'Обзор':'Как в поездке'}
 /* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
 function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
-  rp.zs=rp.zs||{};const dts=Math.max(0,rp.t-(rp.lt??rp.t));rp.lt=rp.t;const z=smoothZoom(rp.zs,s.kmh,rp.mode,dts>30?1:1-Math.pow(0.65,dts));
+  rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t);
   const mpp=156543.03*Math.cos(s.ll[0]*Math.PI/180)/2**z;map.setView(dest(s.ll,-bearing(),innerHeight*0.2*mpp),z,{animate:false});
   $('rpZoom').textContent='масш. '+String(z).replace('.',',')+(rp.zs.n?' ·'+rp.zs.n:'')}
 $('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
@@ -575,7 +582,7 @@ function rpSpeedSync(){$('rpSpeedBtn').textContent=rp.speed+'×'}
 $('rpSpeedBtn').onclick=()=>{if(!rp)return;const v=[1,4,16,64];rp.speed=v[(v.indexOf(rp.speed)+1)%v.length];rpSpeedSync()};
 $('rpPlay').onclick=()=>rpPlay(!rp.playing);
 $('rpSpeed').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.speed=+b.dataset.v;rpSpeedSync()};
-$('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.lt=null;rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
+$('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.lt=null;rp.zs={};rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
 $('rpSeek').addEventListener('change',()=>{if(rp)rp.seeking=false});
 function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;shownBear=0;if(canRotate)map.setBearing(0);document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
 $('rpClose').onclick=endReplay;
@@ -903,7 +910,7 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={c
   const sLeft=nav.dur*left/nav.total;const arr=new Date(Date.now()+sLeft*1000);
   $('navLeft').textContent=fmtMin(sLeft);$('navSub').textContent=`${fmtD(left)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
   if(left<(S.mode==='car'?30:20)&&nav.stat.driven>=Math.min(60,nav.total*0.5)){speak('Вы прибыли');finishNav(true);return}   // «Заново» у самой цели не завершает сразу
-  const st=nav.steps.find(s=>s.at>along+3);if(!st)return;const dTo=st.at-along,i=nav.steps.indexOf(st);
+  const st=nav.steps.find(s=>s.at>along+3);if(!st){nav.nextDist=null;return}const dTo=st.at-along,i=nav.steps.indexOf(st);nav.nextDist=st.type==='arrive'?null:dTo;
   $('navDist').textContent=fmtDist(dTo);$('navText').textContent=stepText(st);
   if(st.type==='arrive'){$('navIcon').innerHTML=ARRIVE_IC;$('navIcon').style.transform=''}
   else{$('navIcon').innerHTML='<path d="M12 20V5M6 11l6-6 6 6"/>';$('navIcon').style.transform=`rotate(${ANG[st.mod]||0}deg)`}
