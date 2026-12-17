@@ -183,6 +183,10 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .simped button{height:46px;padding:0 16px;border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
 #simGas{background:var(--accent);color:var(--accent-fg);min-width:78px}#simBrake{background:color-mix(in srgb,var(--rec) 18%,var(--panel));color:var(--rec)}
 #simGas:active{filter:brightness(1.15)}#simBrake:active{filter:brightness(1.1)}
+#navProf{display:none;flex-direction:column;gap:2px}
+.navigating #navProf.on{display:flex}.replaying #navProf{display:none!important}
+.nptxt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#navProf .elev{height:30px}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -278,6 +282,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
+  <div id="navProf"><div class="nptxt" id="navProfTxt"></div><div id="navProfSvg"></div></div>
   <div id="routePanel" hidden>
     <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeInfo"></small><small id="routeVia"></small></div>
       <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
@@ -363,7 +368,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.35 бета';
+const VERSION='0.36 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1024,6 +1029,18 @@ function elevStats(r){const e=r.elev;if(!e||e.length<3)return null;const st=r.el
   for(let i=1;i<sm.length;i++){const d=sm[i]-sm[i-1];if(d>0)up+=d;else down-=d}
   for(let i=3;i<sm.length;i++){const g=(sm[i]-sm[i-3])/(3*st)*100;if(g>maxG){maxG=g;maxAt=(i-1.5)*st}}   // крутизна на отрезке ~90 м
   return{up,down,maxG,maxAt,min:Math.min(...e),max:Math.max(...e),sm}}
+/* профиль высот во время поездки: точка «вы здесь», подъём впереди и уклон сейчас */
+function navProfSetup(){const pm=S.profile||'auto',el=$('navProf');el.classList.remove('on');if(!nav||!routeData||S.mode==='car'||pm==='off')return;
+  const es=elevStats(routeData);if(!es||es.up<5)return;const lim={foot:{up:60,g:8},bike:{up:80,g:6}}[S.mode];
+  if(pm==='auto'&&!(es.up>=lim.up||es.maxG>=lim.g))return;
+  nav.es=es;const w=300;$('navProfSvg').innerHTML=profileSVG(es).replace('</svg>',`<line id="npLine" x1="0" x2="0" y1="0" y2="34" stroke="var(--fg)" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".5"/><circle id="npDot" cx="0" cy="17" r="3.5" fill="#ffc61a" stroke="#5a4200" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`);
+  el.classList.add('on')}
+function navProfUpdate(along){const es=nav&&nav.es;if(!es)return;const n=es.sm.length,st=routeData.elevStep||30,i=Math.max(0,Math.min(n-1,along/st)),i0=Math.floor(i);
+  const x=(i/(n-1)*300),lo=es.min,hi=Math.max(es.max,lo+20),y=34-2-(es.sm[i0]-lo)/(hi-lo)*(34-6);
+  const L=document.getElementById('npLine'),D=document.getElementById('npDot');if(L){L.setAttribute('x1',x);L.setAttribute('x2',x)}if(D){D.setAttribute('cx',x);D.setAttribute('cy',y)}
+  let up=0;for(let k=i0+1;k<n;k++){const d=es.sm[k]-es.sm[k-1];if(d>0)up+=d}
+  const g=i0+3<n?(es.sm[i0+3]-es.sm[i0])/(3*st)*100:0,ft=S.units==='mi',hU=v=>ft?Math.round(v*3.281)+' фт':Math.round(v)+' м';
+  $('navProfTxt').textContent=(up>=3?'↗ впереди подъём '+hU(up):'дальше ровно или вниз')+' · сейчас '+(Math.abs(g)<1?'ровно':(g>0?'↗ ':'↘ ')+Math.abs(Math.round(g))+'%')}
 function profileSVG(es){const w=300,h=34,n=es.sm.length,lo=es.min,hi=Math.max(es.max,lo+20);
   const pts=es.sm.map((v,i)=>`${(i/(n-1)*w).toFixed(1)},${(h-2-(v-lo)/(hi-lo)*(h-6)).toFixed(1)}`).join(' ');
   return `<svg class="elev" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${pts} ${w},${h}" fill="var(--soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`}
@@ -1049,7 +1066,7 @@ function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=rout
   const st=reroute&&nav?nav.stat:{t0:Date.now(),planDur:routeData.dur,planDist:routeData.dist,driven:0,max:0,reroutes:0,prev:null,mode:S.mode,name:routeName};
   if(reroute)st.reroutes++;else if(rec)rec.name=routeName||'';
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo,grace:Date.now()+4000,stat:st};
-  document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);
+  document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);navProfSetup();
   if(rec){if(!reroute&&routeName)rec.name=routeName;(rec.routes=rec.routes||[]).push({t:Math.round((Date.now()-rec.start)/1000),re:!!reroute,dur:Math.round(routeData.dur),
     c:c.map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5]),
     s:steps.map(x=>({at:Math.round(x.at),type:x.type,mod:x.mod,text:stepText(x)}))});rec.navEnd=null}
@@ -1097,7 +1114,7 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={c
     return}
   nav.off=0;if(pr.i!==nav.idx){nav.idx=pr.i;routeLine.setLatLngs([ll].concat(nav.c.slice(pr.i+1)))}
   const along=nav.cum[pr.i]+(nav.cum[pr.i+1]-nav.cum[pr.i])*pr.t,left=Math.max(0,nav.total-along);
-  const sLeft=nav.dur*left/nav.total;const arr=new Date(Date.now()+sLeft*1000);
+  navProfUpdate(along);const sLeft=nav.dur*left/nav.total;const arr=new Date(Date.now()+sLeft*1000);
   $('navLeft').textContent=fmtMin(sLeft);$('navSub').textContent=`${fmtD(left)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
   if(left<(S.mode==='car'?30:20)&&nav.stat.driven>=Math.min(60,nav.total*0.5)){speak('Вы прибыли');finishNav(true);return}   // «Заново» у самой цели не завершает сразу
   const st=nav.steps.find(s=>s.at>along+3);if(!st){nav.nextDist=null;return}const dTo=st.at-along,i=nav.steps.indexOf(st);nav.nextDist=st.type==='arrive'?null:dTo;
