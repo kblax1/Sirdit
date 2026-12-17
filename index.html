@@ -431,7 +431,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.57 бета';
+const VERSION='0.58 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -863,7 +863,7 @@ async function getJSON(url,opt,ms=25000,label){const ac=new AbortController(),t=
 const OP_EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let opBusy=0,opPrio=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function opLabel(q){return /traffic_signals|"stop"/.test(q)?'Знаки и светофоры':/out body geom/.test(q)?'Дороги':/cycleway|path|footway/.test(q)?'Дорожки и тропы':'Данные карты'}
-async function overpassRaw(q,ms,rounds=2,label){for(let round=0;round<rounds;round++){for(const ep of OP_EPS){
+async function overpassRaw(q,ms,rounds=2,label,start=0){for(let round=0;round<rounds;round++){for(let j=0;j<OP_EPS.length;j++){const ep=OP_EPS[(j+start)%OP_EPS.length];
     try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})},ms,label||opLabel(q))}catch{}}
   if(round<rounds-1)await sleep(2500)}return null}
 /* фон (тропы, дорожки) — по одному и только когда пользователь ничего не ищет */
@@ -1796,7 +1796,7 @@ if(window.ResizeObserver)new ResizeObserver(()=>{if(document.body.classList.cont
 let zFitT=0;
 function zPickInfo(){if(!document.body.classList.contains('zonepick'))return;zFrameFit();const bb=zFrameBB(),zm=Math.min(zPickZ,STYLES[curStyle].max),[a,b]=zKm(bb),mb=zMB(bb,zm),rk=zRoadKeys(bb).length;
   const bad=rk>9000||mb.hi>1500;const r=v=>v<1?'<1':v;$('zoneInfo').textContent=bad?`${fmtKm(a)} × ${fmtKm(b)} — слишком большая зона${zm>15?'. Выберите подробность «Город» или':'.'} уменьшите рамку.`:
-    `${fmtKm(a)} × ${fmtKm(b)} · примерно ${r(mb.lo)}–${r(mb.hi)} МБ${a*b>300?' · большая зона, займёт время':''}`;$('zoneInfo').classList.toggle('bad',bad);$('zoneGo').disabled=bad;
+    `${fmtKm(a)} × ${fmtKm(b)} · примерно ${r(mb.lo)}–${r(mb.hi)} МБ${zm>=17&&mb.hi>300?' · для большой зоны лучше «Улицы» — в 3–4 раза легче и быстрее':a*b>300?' · большая зона, займёт время':''}`;$('zoneInfo').classList.toggle('bad',bad);$('zoneGo').disabled=bad;
   $('zoneZ').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v===zPickZ))}
 function zDrawAll(){zLayer.clearLayers();zones.forEach(z=>L.rectangle([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{color:'#8d9aa8',weight:2,dashArray:'6 6',fill:false,interactive:false}).addTo(zLayer))}
 function zonePick(on){document.body.classList.toggle('zonepick',on);if(on){closeAll();setFollow&&setFollow(false);zPickZ=+S.zmax>=14?Math.max(16,+S.zmax):16;$('zoneName').value='';
@@ -1811,42 +1811,47 @@ $('zoneGo').onclick=()=>{const bb=zFrameBB(),nm=$('zoneName').value.trim()||$('z
   const z={id:Date.now(),name:nm,bb,zmax:Math.min(zPickZ,STYLES[curStyle].max),style:curStyle,t:Date.now(),st:'wait',p:0,mb:zMB(bb,zPickZ).hi};
   zones.push(z);zSave();zonePick(false);toast('Скачиваю «'+nm+'» — можно пользоваться картой, прогресс вверху и в ☰',3500);zRun()};
 /* очередь: по одной зоне за раз */
+/* одновременно: дороги (2 потока, к разным серверам) и карта (6 потоков); подробная карта для куска добавляется, как только пришли его дороги */
 async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)return;zJob={z,stop:false};const live=()=>zJob&&!zJob.stop&&navigator.onLine;
   try{await navigator.storage?.persist?.()}catch{}
-  z.st='dl';zSave();renderZones();const bid=busyStart('Скачиваю зону «'+z.name+'»',0);let fail=0,ph=0;
-  const upd=(f,txt)=>{z.p=Math.min(0.999,f);busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
-  try{
-    // 1) дороги — кусками ~5×4 км (для маршрутов без интернета и чтобы знать, где подробная карта нужна)
-    const [s0,w0,n0,e0]=z.bb,[X0,Y0]=xy13([n0,w0]),[X1,Y1]=xy13([s0,e0]),blocks=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)blocks.push([X,Y]);
-    let k=0;for(const [X,Y] of blocks){if(!live())break;while(opPrio&&live())await sleep(500);
-      const ok=await zBlock(X,Y,z.force);if(!ok)fail++;upd(0.35*++k/blocks.length,`дороги ${k}/${blocks.length}`)}
-    // 2) карта: общий вид — вся рамка, подробно — только где есть дороги
-    const ix=rdIndex(),tpl=(STYLES[z.style]||STYLES[curStyle]).url,set=new Set();
-    zTiles(z.bb,Math.min(z.zmax,ZFULL),(zz,x,y)=>set.add(zz+'/'+x+'/'+y));
-    if(z.zmax>ZFULL)for(const key of zRoadKeys(z.bb)){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x,y]=key.split('/').map(Number);   // в этом участке есть дороги
-      for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++)set.add(zz+'/'+((x<<d)+i)+'/'+((y<<d)+j))}}
-    const cache=await caches.open('sirdit-tiles').catch(()=>null),tl=[...set];let done=0;const T=tl.length;
-    const next=async()=>{while(tl.length&&live()){const [zz,x,y]=tl.shift().split('/').map(Number),u=L.Util.template(tpl,{s:'a',z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
+  z.st='dl';zSave();renderZones();const bid=busyStart('Скачиваю зону «'+z.name+'»',0);let fail=0;const t0=Date.now();
+  const tpl=(STYLES[z.style]||STYLES[curStyle]).url,cache=await caches.open('sirdit-tiles').catch(()=>null);
+  const tq=[],seen=new Set(),addT=(zz,x,y)=>{const k=zz+'/'+x+'/'+y;if(!seen.has(k)){seen.add(k);tq.push(k)}};
+  zTiles(z.bb,Math.min(z.zmax,ZFULL),addT);                                            // общий вид — сразу, вся рамка
+  const [s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(12,[n0,w0]),[X1,Y1]=tXY(12,[s0,e0]),bq=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)bq.push([12,X,Y]);
+  const nB=bq.length;let bDone=0,tDone=0,roadsLeft=2,detPer=0,detN=0;
+  const addDetail=keys=>{const ix=rdIndex();let c=0;for(const key of keys){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x,y]=key.split('/').map(Number);
+      const b=rdBB(x,y);if(b[2]<s0||b[0]>n0||b[3]<w0||b[1]>e0)continue;
+      for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++){addT(zz,(x<<d)+i,(y<<d)+j);c++}}}detPer+=c;detN++};
+  const upd=()=>{const estT=seen.size+(nB-bDone)*(detN?detPer/detN:0)*1,f=0.25*bDone/nB+0.75*tDone/Math.max(1,estT),el=(Date.now()-t0)/1000;
+    let eta='';if(el>20&&f>0.02){const m=Math.round(el*(1-f)/f/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?Math.round(m/60)+' ч':m+' мин')}
+    z.p=Math.min(0.999,f);const txt=`дороги ${Math.floor(bDone)}/${nB} · карта ${tDone}/${Math.round(estT)}${eta}`;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
+  const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
+      const kids=await zBlock(L,X,Y,z.force,wi);
+      if(kids)addDetail(kids);else if(L===12){for(let dx=0;dx<2;dx++)for(let dy=0;dy<2;dy++)bq.unshift([13,X*2+dx,Y*2+dy]);continue}   // большой город не пролез — делим на 4
+      else fail++;bDone+=L===12?1:0.25;upd()}roadsLeft--};
+  const tileW=async()=>{while(live()){const k=tq.shift();if(!k){if(roadsLeft<=0)break;await sleep(400);continue}
+      const [zz,x,y]=k.split('/').map(Number),u=L.Util.template(tpl,{s:'abc'[(x+y)%3],z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
       try{if(z.force&&cache)await cache.delete(key);if(!(cache&&!z.force&&await cache.match(key))){const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++}}catch{fail++}
-      if(!(++done%20))upd(0.35+0.55*done/T,`карта ${done}/${T}`)}};
-    await Promise.all([next(),next(),next(),next()]);
-    // 3) велодорожки, знаки, названия улиц (для небольших зон)
+      if(!(++tDone%15))upd()}};
+  try{upd();await Promise.all([roadW(0),roadW(1),...[0,1,2,3,4,5].map(tileW)]);
     const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]});
-    if(cells.length<=120){let c=0;for(const ce of cells){if(!live())break;await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);upd(0.9+0.1*++c/cells.length,`слои ${c}/${cells.length}`)}}
+    if(cells.length<=120){let c=0;for(const ce of cells){if(!live())break;await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);c++;busySet(bid,`Зона «${z.name}»: слои ${c}/${cells.length}`,0.99);zRowUpd(z,`слои ${c}/${cells.length}`)}}
     if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
-    else{z.st=fail>3+T*0.03?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now()}
+    else{z.st=fail>3+seen.size*0.03?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
       toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью — нажмите «Докачать»',3500)}}
   finally{busyEnd(bid);zSave();zJob=null;renderZones();storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
-/* кусок дорог 4×4 участка; уже скачанный — пропускаем; большой город — терпеливо (до 90 с) */
-async function zBlock(X,Y,force){const kids=[];for(let dx=0;dx<4;dx++)for(let dy=0;dy<4;dy++)kids.push((X*4+dx)+'/'+(Y*4+dy));const ix=rdIndex();
-  if(!force&&kids.every(k=>ix['rd2:'+k])){kids.forEach(k=>rdTouch('rd2:'+k,null,true));return true}
-  const bb=bb13(X,Y).map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:90];way["highway"~"^(${ALLHW})$"](${bb});out body geom qt;`;
-  const js=await overpassRaw(q,95000,2,'Дороги зоны');if(!js)return false;
+/* кусок дорог (z12 ≈ 10×7 км или z13 ≈ 5×4 км); уже скачанный — пропускаем. Возвращает список участков или null */
+async function zBlock(Lv,X,Y,force,wi=0){const f=2**(15-Lv),kids=[];for(let dx=0;dx<f;dx++)for(let dy=0;dy<f;dy++)kids.push((X*f+dx)+'/'+(Y*f+dy));const ix=rdIndex();
+  if(!force&&kids.every(k=>ix['rd2:'+k])){kids.forEach(k=>rdTouch('rd2:'+k,null,true));return kids}
+  const n=2**Lv,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};
+  const bb=[lat(Y+1),lon(X),lat(Y),lon(X+1)].map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:${Lv===12?60:90}];way["highway"~"^(${ALLHW})$"](${bb});out body geom qt;`;
+  const js=await overpassRaw(q,Lv===12?65000:95000,Lv===12?1:2,'Дороги зоны',wi);if(!js)return null;
   const {ways}=encWays(js.elements),bk=new Map(kids.map(k=>[k,[]]));
-  for(const w of ways){const seen=new Set();for(let i=0;i<w.n.length;i++){const [x,y]=rdXY([w.c[2*i]/1e6,w.c[2*i+1]/1e6]),k=x+'/'+y;if(!seen.has(k)&&bk.has(k)){seen.add(k);bk.get(k).push(w)}}}
+  for(const w of ways){const sn=new Set();for(let i=0;i<w.n.length;i++){const [x,y]=rdXY([w.c[2*i]/1e6,w.c[2*i+1]/1e6]),k=x+'/'+y;if(!sn.has(k)&&bk.has(k)){sn.add(k);bk.get(k).push(w)}}}
   for(const [k,ws] of bk){const key='rd2:'+k,bytes=ws.reduce((s,w)=>s+w.n.byteLength+w.c.byteLength+30+(w.nm||'').length*2,0)+40;
     try{await kv.put('ways',{id:key,w:ws,t:Date.now()});await rdTouch(key,bytes,true)}catch{}rdAdd(key,ws)}
-  return true}
+  return kids}
 function zInOther(z,ll){return zones.some(o=>o!==z&&ll[0]>=o.bb[0]&&ll[0]<=o.bb[2]&&ll[1]>=o.bb[1]&&ll[1]<=o.bb[3])}
 async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(x=>x!==z);zSave();renderZones();
   const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
