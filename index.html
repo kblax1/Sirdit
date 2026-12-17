@@ -436,7 +436,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.60 бета';
+const VERSION='0.61 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1828,24 +1828,29 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
   zTiles(z.bb,Math.min(z.zmax,ZFULL),addT);                                            // общий вид — сразу, вся рамка
   const [s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(13,[n0,w0]),[X1,Y1]=tXY(13,[s0,e0]),bq=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)bq.push([13,X,Y]);
   {const c=last&&last.ll[0]>s0&&last.ll[0]<n0&&last.ll[1]>w0&&last.ll[1]<e0?last.ll:[(s0+n0)/2,(w0+e0)/2],[cx,cy]=tXY(13,c);bq.sort((a,b)=>Math.hypot(a[1]-cx,a[2]-cy)-Math.hypot(b[1]-cx,b[2]-cy))}   // сначала — рядом с вами
-  const nB=bq.length;let bDone=0,tDone=0,roadsLeft=3,detPer=0,detN=0,tEnd=0;
+  const nB=bq.length;let bDone=0,tDone=0,roadsLeft=3,detPer=0,detN=0,tEnd=0,lDone=0;
   const addDetail=keys=>{const ix=rdIndex();let c=0;for(const key of keys){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x,y]=key.split('/').map(Number);
       const b=rdBB(x,y);if(b[2]<s0||b[0]>n0||b[3]<w0||b[1]>e0)continue;
       for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++){addT(zz,(x<<d)+i,(y<<d)+j);c++}}}detPer+=c;detN++};
-  const upd=()=>{const estT=Math.max(seen.size,tDone+(nB-bDone)*(detN?detPer/detN:0)),fr=bDone/nB,ft=Math.min(1,tDone/Math.max(1,estT)),f=0.5*fr+0.5*ft,el=(Date.now()-t0)/1000;
-    let eta='';if(el>30&&bDone>=2){const m=Math.round(el*(nB-bDone)/bDone/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?Math.round(m/60)+' ч':m+' мин')}   // дольше всего — дороги
-    z.p=Math.min(0.999,f);const txt=(ft>=1&&!tq.length?'карта готова ✓ · ':'')+`дороги ${Math.floor(bDone)}/${nB}`+(ft>=1&&!tq.length?'':` · карта ${tDone}/${Math.round(estT)}`)+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
+  const hist=[];let netB=0,lastSp=0;           // скорость — по последним ~30 секундам
+  const upd=()=>{const now=Date.now(),estT=Math.max(seen.size,tDone+(nB-bDone)*(detN?detPer/detN:0)),fr=bDone/nB,ft=Math.min(1,tDone/Math.max(1,estT)),f=0.5*fr+0.5*ft;
+    hist.push([now,tDone,netB,bDone,lDone]);while(hist.length>2&&now-hist[0][0]>30000)hist.shift();const h0=hist[0],dt=(now-h0[0])/1000;
+    let eta='',sp='';if(dt>=8){const tps=(tDone-h0[1])/dt,bps=(netB-h0[2])/dt,rpm=(bDone-h0[3])/dt*60;
+      const lps=(lDone-h0[4])/dt,remT=Math.max(0,estT-tDone),remB=Math.max(0,nB-bDone),sec=Math.max(tps>0.05?remT/tps:remT?1e9:0,rpm>0.05?remB/rpm*60:remB?1e9:0,lps>0.005?cq.length/lps:cq.length?1e9:0);
+      if(sec<1e8){const m=Math.round(sec/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?(m/60).toFixed(1).replace('.',',')+' ч':m+' мин')}
+      sp=`Скорость: карта ${tps.toFixed(tps<10?1:0).replace('.',',')} плиток/с (${fmtMB(bps)}/с) · дороги ${rpm.toFixed(rpm<10?1:0).replace('.',',')} кусков/мин`;z.sp=sp}
+    z.p=Math.min(0.999,f);const txt=(ft>=1&&!tq.length?'карта готова ✓ · ':'')+`дороги ${Math.floor(bDone)}/${nB}`+(ft>=1&&!tq.length?'':` · карта ${tDone}/${Math.round(estT)}`)+(cq.length?` · слои ${lDone}/${lDone+cq.length}`:'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
   const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
       const kids=await zBlock(L,X,Y,z.force,wi);
       if(kids){addDetail(kids);const ix=rdIndex();kids.forEach(k=>{const e=ix['rd2:'+k];if(e)z.bytes=(z.bytes||0)+(e.b||0)})}else if(L===13&&!bq.retry?.has(X+'/'+Y)){(bq.retry=bq.retry||new Set()).add(X+'/'+Y);bq.push([13,X,Y]);continue}   // не вышло — попробуем ещё раз в конце   // большой город не пролез — делим на 4
       else fail++;bDone++;upd()}roadsLeft--};
   const tileW=async()=>{while(live()){const k=tq.shift();if(!k){if(roadsLeft<=0)break;await sleep(400);continue}
       const [zz,x,y]=k.split('/').map(Number),u=L.Util.template(tpl,{s:'abc'[(x+y)%3],z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
-      try{if(z.force&&cache)await cache.delete(key);const hit=cache&&!z.force&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||15000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else z.bytes=(z.bytes||0)+(+r.headers.get('content-length')||15000)}}catch{fail++}
+      try{if(z.force&&cache)await cache.delete(key);const hit=cache&&!z.force&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else{const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
       if(!(++tDone%15))upd()}};
-  try{upd();await Promise.all([roadW(0),roadW(1),roadW(2),...[0,1,2,3,4,5].map(tileW)]);
-    const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]});
-    if(cells.length<=120){let c=0;for(const ce of cells){if(!live())break;await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);c++;busySet(bid,`Зона «${z.name}»: слои ${c}/${cells.length}`,0.99);zRowUpd(z,`слои ${c}/${cells.length}`)}}
+  const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]}),cq=cells.length<=120?[...cells]:[];
+  const layerW=async()=>{while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++}};   // велодорожки, знаки, улицы — параллельно
+  try{upd();await Promise.all([roadW(0),roadW(1),roadW(2),...[0,1,2,3,4,5].map(tileW),layerW()]);
     if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
     else{z.st=fail>3+seen.size*0.03?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
       toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью — нажмите «Докачать»',3500)}}
@@ -1869,15 +1874,15 @@ async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(
   const ix=rdIndex();zRoadKeys(z.bb).forEach(k=>{const e=ix['rd2:'+k];if(!e)return;const [x,y]=k.split('/').map(Number),b=rdBB(x,y);if(!zInOther(z,[(b[0]+b[2])/2,(b[1]+b[3])/2]))delete e.p});rdIxSave();
   await rdPrune();storageInfo();toast('Зона удалена')}
 function zRowUpd(z,txt){if(!$('settings').hidden&&Date.now()-storeT>5000){storeT=Date.now();storeCard()}if(txt)z.txt=txt;const el=document.querySelector(`.zone[data-id="${z.id}"]`);if(!el)return;const p=el.querySelector('.zp i');if(p)p.style.width=Math.round(z.p*100)+'%';
-  const m=el.querySelector('.zm');if(m)m.textContent=zMeta(z)}
+  const m=el.querySelector('.zm');if(m)m.textContent=zMeta(z);const sp=el.querySelector('.zs');if(sp)sp.textContent=z.sp||'Скорость: измеряю…'}
 function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'улицы',17:'всё'}[z.zmax]||'',d=new Date(z.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
   const st=z.st==='dl'?'скачивается '+Math.round(z.p*100)+'%'+(z.txt?' · '+z.txt:''):z.st==='wait'?'в очереди':z.st==='part'?'скачана не полностью':z.st==='stop'?'остановлена':'готова · '+d;
   return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ${z.bytes?(z.st==='dl'?'скачано ':'')+fmtMB(z.bytes):'до '+z.mb+' МБ'} · ${st}`}
 function renderZones(){const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
   zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
-    d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
+    d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
       `<button data-a="upd">${z.st==='ok'?'Обновить':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
-    d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
+    d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(d.querySelector('.zs'))d.querySelector('.zs').textContent=z.sp||'Скорость: измеряю…';if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
     d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
       if(a==='stop'&&zJob&&zJob.z===z)zJob.stop=true;
