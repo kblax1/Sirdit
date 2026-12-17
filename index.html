@@ -389,7 +389,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.46 бета';
+const VERSION='0.47 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1007,10 +1007,12 @@ async function routeValhalla(from,to,head,opt={}){
   if(!vias.length&&!opt.noAlt)q.alternates=2;                                   // варианты маршрута (без промежуточных точек)
   const js=await getJSON('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)),{},25000);
   const main=parseTrip(js.trip);main.alts=(js.alternates||[]).map(a=>parseTrip(a.trip)).filter(Boolean);return main}
+function cleanElev(e){if(!e||!e.length)return null;const ok=e.filter(v=>typeof v==='number'&&isFinite(v)&&v>-500&&v<9000);if(ok.length<2)return null;
+  let lastV=ok[0];return e.map(v=>{if(typeof v==='number'&&isFinite(v)&&v>-500&&v<9000)lastV=v;return lastV})}
 function parseTrip(trip){if(!trip)return null;const legs=trip.legs,sm=trip.summary;let coords=[],man=[],elev=[];
   legs.forEach(l=>{const c=decode6(l.shape),off=coords.length;coords=coords.concat(c);(l.maneuvers||[]).forEach(m=>man.push({...m,begin_shape_index:m.begin_shape_index+off}));if(Array.isArray(l.elevation))elev=elev.concat(l.elevation)});
   const hwyM=man.reduce((a,m)=>a+(m.highway?m.length*1000:0),0);
-  return{coords,dist:sm.length*1000,dur:sm.time,src:'Valhalla',elev:elev.length?elev:null,elevStep:30,hwyM,hasHwy:!!sm.has_highway||hwyM>0,hasToll:!!sm.has_toll,
+  return{coords,dist:sm.length*1000,dur:sm.time,src:'Valhalla',elev:cleanElev(elev),elevStep:30,hwyM,hasHwy:!!sm.has_highway||hwyM>0,hasToll:!!sm.has_toll,
     steps:man.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,spd:m.time>0?m.length*1000/m.time:null,
       name:(m.street_names||[])[0]||'',text:(m.instruction||'').replace(/\.$/,''),verbal:(m.verbal_pre_transition_instruction||m.instruction||'').replace(/\.$/,'')}})}}
 async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${(routeVias||[]).map(v=>v.ll[1]+','+v.ll[0]+';').join('')}${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
@@ -1147,9 +1149,9 @@ function navProfSetup(prev){const pm=S.profile||'auto',el=$('navProf');const was
   if(prev&&prev.E&&routeData.elev){const st=routeData.elevStep||30,k=Math.max(0,Math.min(prev.E.length,Math.floor(((prev.off0||0)+(prev.along||0))/st)+1));
     nav.E=prev.E.slice(0,k).concat(routeData.elev);nav.off0=k*st}
   else{nav.E=routeData.elev?routeData.elev.slice():null;nav.off0=0}
-  if(!routeData||S.mode==='car'||pm==='off'||!nav.E)return;
-  const es=elevStats({elev:nav.E,elevStep:routeData.elevStep});if(!es)return;const lim={foot:{up:60,g:8},bike:{up:80,g:6}}[S.mode];
-  if(!wasOn&&(es.up<5||(pm==='auto'&&!(es.up>=lim.up||es.maxG>=lim.g))))return;
+  if(!routeData||pm==='off'||!nav.E)return;
+  const es=elevStats({elev:nav.E,elevStep:routeData.elevStep});if(!es)return;const show=S.mode==='car'?es.maxG>=7||es.up>=150:es.up>=15;
+  if(!wasOn&&(es.up<3||(pm==='auto'&&!show)))return;
   nav.es=es;nav.pv={E:nav.E,st:routeData.elevStep||30,zoom:LS.get('profZoomNav','2k'),key:'profZoomNav',pos:nav.off0};el.classList.add('on');navProfUpdate(0)}
 function navProfUpdate(along){if(!nav)return;nav.along=along;const es=nav.es;if(!es)return;const o=nav.pv,st=o.st,pos=nav.off0+along;o.pos=pos;
   if(!nav.pvT||Date.now()-nav.pvT>800||o.zoom!==nav.pvZ){nav.pvT=Date.now();nav.pvZ=o.zoom;profDraw($('navProfSvg'),o)}
@@ -1168,7 +1170,8 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
     const ft=S.units==='mi',hU=v=>ft?Math.round(v*3.281)+' фт':Math.round(v)+' м';
     if(steep)w.push(`<div class="warn">↗ Подъём ${hU(es.up)} · круто до ${Math.round(es.maxG)}% через ${fmtDist(es.maxAt)}</div>`);
     else if(m!=='car'&&es.up>=15)w.push(`<div class="info">↗ Подъём ${hU(es.up)}, спуск ${hU(es.down)} — без крутых участков</div>`);
-    const pm=S.profile||'auto';if(m!=='car'&&(pm==='always'||(pm==='auto'&&steep)))w.push('<div class="prof" id="rpProf"></div>')}
+    const pm=S.profile||'auto';if(pm==='always'||(pm==='auto'&&(steep||(m!=='car'&&es.up>=15)||(m==='car'&&es.maxG>=7))))w.push('<div class="prof" id="rpProf"></div>')}
+  else if((S.profile||'auto')==='always')w.push('<div class="info">Профиль высот недоступен: маршрут построен запасным сервером без высот</div>');
   const chips=[];
   if(r.hasHwy||av.hwy)chips.push(`<button class="chip2 ${av.hwy?'on':''}" data-k="hwy">${av.hwy?'✓ ':''}Без шоссе</button>`);
   if(m!=='car')chips.push(`<button class="chip2 ${av.green?'on':''}" data-k="green">${av.green?'✓ ':''}Парки и тропы</button>`);
