@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.63 бета';
+const VERSION='0.64 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1847,12 +1847,13 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       const b=rdBB(x,y);if(b[2]<s0||b[0]>n0||b[3]<w0||b[1]>e0)continue;
       for(let zz=15;zz<=z.zmax;zz++){const d=zz-15;for(let i=0;i<2**d;i++)for(let j=0;j<2**d;j++){addT(zz,(x<<d)+i,(y<<d)+j);c++}}}detPer+=c;detN++};
   const hist=[];let netB=0,lastSp=0;           // скорость — по последним ~30 секундам
-  const upd=()=>{const now=Date.now(),estT=Math.max(seen.size,tDone+(nB-bDone)*(detN?detPer/detN:0)),fr=bDone/nB,ft=Math.min(1,tDone/Math.max(1,estT)),f=0.5*fr+0.5*ft;
+  const upd=()=>{const now=Date.now(),estT=Math.max(seen.size,tDone+(nB-bDone)*(detN?detPer/detN:0)),fr=bDone/nB,ft=Math.min(1,tDone/Math.max(1,estT)),nL=lDone+cq.length,fl=nL?lDone/nL:1,f=0.4*fr+0.45*ft+0.15*fl;
     hist.push([now,tDone,netB,bDone,lDone]);while(hist.length>2&&now-hist[0][0]>30000)hist.shift();const h0=hist[0],dt=(now-h0[0])/1000;
     let eta='',sp='';if(dt>=8){const tps=(tDone-h0[1])/dt,bps=(netB-h0[2])/dt,rpm=(bDone-h0[3])/dt*60;
       const lps=(lDone-h0[4])/dt,remT=Math.max(0,estT-tDone),remB=Math.max(0,nB-bDone),sec=Math.max(tps>0.05?remT/tps:remT?1e9:0,rpm>0.05?remB/rpm*60:remB?1e9:0,lps>0.005?cq.length/lps:cq.length?1e9:0);
       if(sec<1e8){const m=Math.round(sec/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?(m/60).toFixed(1).replace('.',',')+' ч':m+' мин')}
-      sp=`Скорость: карта ${tps.toFixed(tps<10?1:0).replace('.',',')} плиток/с (${fmtMB(bps)}/с) · дороги ${rpm.toFixed(rpm<10?1:0).replace('.',',')} кусков/мин`;z.sp=sp}
+      const pr=[];if(ft<1||tq.length)pr.push(`карта ${tps.toFixed(tps<10?1:0).replace('.',',')} плиток/с (${fmtMB(bps)}/с)`);if(bDone<nB)pr.push(`дороги ${rpm.toFixed(rpm<10?1:0).replace('.',',')} кусков/мин`);
+      if(cq.length)pr.push(`слои ${(lps*60).toFixed(1).replace('.',',')} участков/мин`);sp=pr.length?'Скорость: '+pr.join(' · '):'';z.sp=sp}
     z.p=Math.min(0.999,f);const txt=(ft>=1&&!tq.length?'карта готова ✓ · ':'')+`дороги ${Math.floor(bDone)}/${nB}`+(ft>=1&&!tq.length?'':` · карта ${tDone}/${Math.round(estT)}`)+(cq.length?` · слои ${lDone}/${lDone+cq.length}`:'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
   const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
       const kids=await zBlock(L,X,Y,z.force,wi);
