@@ -185,13 +185,14 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .simulating.simhid #simFab{display:grid}.simulating #navEnd{display:none!important}
 .simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .simrow{display:flex;gap:6px;flex-wrap:wrap}.chip2.stop{color:var(--rec)}
-.simctl{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.simctl{display:flex;justify-content:space-between;gap:8px;align-items:center}.simped{flex:1;min-width:0}
 .simdir,.simped{display:flex;gap:6px}
-.simdir button{width:44px;height:44px;border-radius:12px;background:var(--soft);font-size:18px;border:2px solid transparent;touch-action:manipulation}
+.simdir button{width:40px;height:44px;border-radius:12px;background:var(--soft);font-size:18px;border:2px solid transparent;touch-action:manipulation}
 .simdir button.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
 .simdir button:disabled{opacity:.3}
-.simped button{height:46px;padding:0 16px;border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
-#simGas{background:var(--accent);color:var(--accent-fg);min-width:78px}#simBrake{background:color-mix(in srgb,var(--rec) 18%,var(--panel));color:var(--rec)}
+.simped button{flex:1;min-width:0;white-space:nowrap;height:46px;padding:0 4px;font-size:clamp(12px,3.7vw,15px);border-radius:12px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
+#simGas{background:var(--accent);color:var(--accent-fg);flex:1.3!important}#simBrake{background:color-mix(in srgb,var(--rec) 18%,var(--panel));color:var(--rec)}
+#simFast{background:var(--soft);font-weight:700;border:2px solid transparent}#simFast.on{background:#ffc61a;color:#3a2a00;border-color:#b38600}
 #simGas:active{filter:brightness(1.15)}#simBrake:active{filter:brightness(1.1)}
 #navProf{display:none;flex-direction:column;gap:2px}
 .navigating #navProf.on{display:flex}.replaying #navProf{display:none!important}
@@ -312,7 +313,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   <div class="simtop"><span id="simInfo">Имитация</span></div>
   <div class="simrow"><button class="chip2" id="simAuto">Авто-скорость</button><button class="chip2" id="simPilot">Автопилот</button><button class="chip2" id="simMult">1×</button><button class="chip2 stop" id="simStop">✕ Стоп</button><button class="chip2" id="simBack">↩ На маршрут</button><button class="chip2" id="simHide">▾ Скрыть</button></div>
   <div class="simctl"><div class="simdir"><button id="simL" aria-label="Налево">◀</button><button id="simS" aria-label="Прямо">▲</button><button id="simR" aria-label="Направо">▶</button></div>
-    <div class="simped"><button id="simBrake">Тормоз</button><button id="simGas">Газ</button></div></div>
+    <div class="simped"><button id="simBrake">Тормоз</button><button id="simFast">⚡ 60</button><button id="simGas">Газ</button></div></div>
 </div>
 <button class="card" id="recenterBtn"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Вернуться</button>
 <div class="card bottom">
@@ -414,7 +415,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.52 бета';
+const VERSION='0.53 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1582,25 +1583,25 @@ async function startSim(){if(!routeData){toast('Сначала постройт�
   document.body.classList.add('simulating');simHidden(LS.get('simHidden',false));simUI();startNav(false);sim.timer=setInterval(simTick,100)}
 function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating','simroute');if(nav&&!s.finishing)endNav();
   lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
-function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode];let tr=sim.tr;
+function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode];let tr=sim.tr;const AU=sim.auto||sim.fast,FV=simFastV();
   if(tr&&routeData&&tr.R!==routeData){const an=trAnchor(routeData,trAt(tr.R,tr.d),heading);if(an){tr=sim.tr=trMake(routeData,an.d)}else{tr.R=routeData;}}   // маршрут перестроен
   let lim,ah=null,ta=null,target;
-  if(tr){lim=trLimit(tr);if(sim.tick%5===0){tr.sg=trSign(tr)}if(sim.tick%100===0)for(const ce of cellsAround(trAt(tr.R,tr.d),1))loadSig(ce);
-    ta=trAhead(tr);target=sim.auto?lim:null;
-    if(sim.auto&&ta.vt<sim.v){const need=(sim.v*sim.v-ta.vt*ta.vt)/(2*P.brk);if(ta.d<=need+4)target=Math.min(target,ta.vt)}
-    if(ta.sg&&G.mode!=='foot'&&sim.auto&&ta.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ta.sg.id);tr.sg=null;
+  if(tr){lim=trLimit(tr);if(sim.fast)lim=Math.max(lim,FV);if(sim.tick%5===0){tr.sg=trSign(tr)}if(sim.tick%100===0)for(const ce of cellsAround(trAt(tr.R,tr.d),1))loadSig(ce);
+    ta=trAhead(tr);target=AU?lim:null;
+    if(AU&&ta.vt<sim.v){const need=(sim.v*sim.v-ta.vt*ta.vt)/(2*P.brk);if(ta.d<=need+4)target=Math.min(target,ta.vt)}
+    if(ta.sg&&G.mode!=='foot'&&AU&&ta.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ta.sg.id);tr.sg=null;
       sim.waitUntil=now+(ta.sg.type==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}
-  else{const e0=sim.edge;lim=simLimit(e0.hw);ah=simAhead();target=sim.auto?lim:null;
+  else{const e0=sim.edge;lim=simLimit(e0.hw);if(sim.fast)lim=Math.max(lim,FV);ah=simAhead();target=AU?lim:null;
     if(ah.node){const pk=ah.p;let vt=lim;if(!pk||pk.kind==='u')vt=0.8;else if(Math.abs(pk.ang)>35)vt=Math.min(vt,P.turn);
       const sg=G.mode!=='foot'&&!sim.passed.has(ah.node.id)?signNear(ah.node.ll):null;if(sg)vt=0;
-      if(sim.auto&&vt<sim.v){const need=(sim.v*sim.v-vt*vt)/(2*P.brk);if(ah.d<=need+4)target=Math.min(target,vt)}
-      if(sg&&sim.auto&&ah.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ah.node.id);
+      if(AU&&vt<sim.v){const need=(sim.v*sim.v-vt*vt)/(2*P.brk);if(ah.d<=need+4)target=Math.min(target,vt)}
+      if(sg&&AU&&ah.d<9&&sim.v<0.6&&!sim.waitUntil){sim.passed.add(ah.node.id);
         sim.waitUntil=now+(sg==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}}
   if(sim.waitUntil){if(now<sim.waitUntil)sim.v=0;else sim.waitUntil=0}
   if(!sim.waitUntil){
     if(sim.gas)sim.v+=P.acc*dt;else if(sim.brake)sim.v-=P.hard*dt;
-    else if(target!=null){if(sim.v<target)sim.v=Math.min(target,sim.v+P.acc*dt);else sim.v=Math.max(target,sim.v-P.brk*dt)}else sim.v-=0.4*dt;
-    sim.v=Math.max(0,Math.min(sim.v,lim*1.3));
+    else if(target!=null){if(sim.v<target)sim.v=Math.min(target,sim.v+P.acc*(sim.fast?2.6:1)*dt);else sim.v=Math.max(target,sim.v-P.brk*dt)}else sim.v-=0.4*dt;
+    {const cap=Math.max(lim*1.3,sim.gas||sim.fast?FV:0);if(sim.v>cap)sim.v=Math.max(cap,sim.v-P.brk*dt);sim.v=Math.max(0,sim.v)}   // отпустили газ — сбрасывает плавно
     if(tr){const tot=trCum(tr.R)[tr.R.cum.length-1];tr.d+=sim.v*dt;if(tr.d>=tot){tr.d=tot;sim.v=0}}
     else{let rem=sim.v*dt,guard=0;
       while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
@@ -1625,11 +1626,16 @@ function simInfo(ah){if(!ah)return;const nm=ah.node&&ah.p;let t='Прямая д
   if(sim.waitUntil)t='Стою у знака / светофора…';$('simInfo').textContent=t;
   const o=(ah.p&&ah.p.opts)||[];$('simL').disabled=!o.some(x=>x.ang<-25);$('simR').disabled=!o.some(x=>x.ang>25);$('simS').disabled=!o.some(x=>Math.abs(x.ang)<35);
   ['L','S','R'].forEach(k=>$('sim'+k).classList.toggle('on',sim.choice===k))}
-function simUI(){$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
+function simUI(){simFastLbl();$('simFast').classList.toggle('on',!!sim.fast);$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
 ['L','S','R'].forEach(k=>$('sim'+k).onclick=()=>{if(!sim)return;sim.choice=sim.choice===k?null:k;if(sim.tr){if(sim.choice)simDeviate();simInfoTr()}else simInfo(simAhead())});
 const hold=(id,key)=>{const b=$(id),on=v=>e=>{if(sim){sim[key]=v;if(v)e.preventDefault()}};
   b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,on(false)))};
 hold('simGas','gas');hold('simBrake','brake');
+/* «⚡»: быстрый разгон до 60 миль/ч (100 км/ч; велосипед 25 ми/ч, пешком бег) и держит скорость; тормоз отменяет */
+function simFastV(){const mi=S.units==='mi';return G.mode==='car'?(mi?60*0.44704:100/3.6):G.mode==='bike'?(mi?25*0.44704:40/3.6):(mi?7*0.44704:11/3.6)}
+function simFastLbl(){const mi=S.units==='mi';$('simFast').textContent='⚡ '+(G.mode==='car'?(mi?60:100):G.mode==='bike'?(mi?25:40):(mi?7:11))}
+$('simFast').onclick=()=>{if(!sim)return;sim.fast=!sim.fast;$('simFast').classList.toggle('on',sim.fast);if(sim.fast)toast('Разгон до '+$('simFast').textContent.slice(2)+' '+U().sp+' — тормоз отменит',1800)};
+$('simBrake').addEventListener('pointerdown',()=>{if(sim&&sim.fast){sim.fast=false;$('simFast').classList.remove('on')}});
 $('simAuto').onclick=()=>{if(!sim)return;sim.auto=!sim.auto;LS.set('simAuto',sim.auto);simUI()};
 $('simPilot').onclick=()=>{if(!sim)return;sim.pilot=!sim.pilot;LS.set('simPilot',sim.pilot);simUI()};
 $('simMult').onclick=()=>{if(!sim)return;const v=[1,2,4];sim.mult=v[(v.indexOf(sim.mult)+1)%v.length];simUI()};
