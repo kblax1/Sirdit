@@ -151,6 +151,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .step{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .step svg{flex:none;width:24px;height:24px;color:var(--accent)}.step span{flex:1;min-width:0}.step em{font-style:normal;color:var(--muted);font-size:13px;flex:none;font-variant-numeric:tabular-nums}
 .driving #routePanel,.navigating #routePanel{display:none!important}
+body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-inset-bottom,0px) + 96px)}
+.replaying #modes,.replaying #routePanel,.replaying #navEnd,.replaying #driveTop,.replaying .locate{display:none!important}
+.replaying.rpcam .dash{display:flex}.replaying.rpnav #navRow{display:flex}.replaying.rpnav #navTop{display:flex}
+.replaying.rpnav #navVoice{visibility:hidden}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -326,7 +330,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.23 бета';
+const VERSION='0.24 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -493,7 +497,7 @@ async function saveTrip(r,silent){const dur=r.pts.length?r.pts[r.pts.length-1][2
   if(r.pts.length<3||r.dist<m.m||dur<m.s){if(!silent)toast('Поездка слишком короткая, не сохранена');return null}
   const d=new Date(r.start),kind={car:'Поездка',foot:'Прогулка',bike:'Велопоездка'}[r.mode];
   const trip={id:r.start,name:r.name||kind+' '+d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+', '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),
-    dest:r.name||'',mode:r.mode,dur,dist:r.dist,max:r.max,pts:r.pts};
+    dest:r.name||'',mode:r.mode,dur,dist:r.dist,max:r.max,pts:r.pts,routes:r.routes||null,navEnd:r.navEnd??null};
   try{await db.put(trip);if(!silent)toast('Поездка сохранена');return trip}catch{return null}}
 async function stopRec(name){if(!rec)return null;const r=rec;rec=null;if(name)r.name=name;return saveTrip(r)}
 /* поездка, прерванная закрытием приложения, сохраняется при следующем запуске */
@@ -557,22 +561,40 @@ function startReplay(r){closeAll();if(nav)return;exitDrive();clearSearch();
   document.body.classList.add('replaying');$('rpTitle').textContent=r.name;
   $('rpLegend').innerHTML=SPDCOL.map((c,i)=>`<i style="background:${c}"></i>`).join('')+`<small>медленно → быстро</small>`;
   map.fitBounds(L.latLngBounds(pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,130]});
-  rp.cam=LS.get('rpView','cam')==='cam';rp.mode=r.mode;if(rp.cam)rp.speed=4;rpViewSync();
+  rp.cam=LS.get('rpView','cam')==='cam';rp.mode=r.mode;rp.rk=-1;if(rp.cam)rp.speed=4;rpViewSync();rpTrackVis();
   rpSpeedSync();rpDraw();setTimeout(()=>{rpPlay(true)},700)}
+function rpTrackVis(){rp.layer.eachLayer(l=>{if(l!==rp.mk&&l!==rp.line&&l.setStyle)l.setStyle({opacity:rp.cam&&rp.r.routes?0:.9,fillOpacity:rp.cam&&rp.r.routes?0:1})})}
 function rpViewSync(){$('rpViewBtn').textContent=rp.cam?'Обзор':'Как в поездке'}
 /* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
 function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
-  rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t);
+  rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const tz=rp.nextDist!=null&&rp.nextDist<(rp.mode==='car'?250:80)?Math.min(19,(rp.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t,tz);
   const mpp=156543.03*Math.cos(s.ll[0]*Math.PI/180)/2**z;map.setView(dest(s.ll,-bearing(),innerHeight*0.2*mpp),z,{animate:false});
-  $('rpZoom').textContent='масш. '+String(z).replace('.',',')+(rp.zs.n?' ·'+rp.zs.n:'')}
-$('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
+  $('rpZoom').textContent='масш. '+String(z).replace('.',',')+(rp.zs.n?' ·'+rp.zs.n:'');$('liveZoom').textContent='· масш. '+String(z).replace('.',',')}
+$('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;rpTrackVis();LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
   if(!rp.cam){shownBear=0;if(canRotate)map.setBearing(0);$('rpZoom').textContent='';map.fitBounds(L.latLngBounds(rp.pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,130]})}
   else{rp.zs={};rp.lt=null;rpDraw(true)}};
 function rpAt(t){const p=rp.pts;while(rp.i<p.length-2&&p[rp.i+1][2]<=t)rp.i++;while(rp.i>0&&p[rp.i][2]>t)rp.i--;
   const a=p[rp.i],b=p[Math.min(rp.i+1,p.length-1)],f=b[2]>a[2]?Math.max(0,Math.min(1,(t-a[2])/(b[2]-a[2]))):0;
   return{ll:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],kmh:a[3]+(b[3]-a[3])*f,dist:rp.cum[rp.i]+(rp.cum[Math.min(rp.i+1,p.length-1)]-rp.cum[rp.i])*f,head:a!==b?brg(a,b):null}}
+/* приборы в повторе: какой маршрут был в этот момент (с перестроениями), баннер, время до прибытия */
+function rpInstr(s){const R=rp.r.routes;let on=false;
+  if(rp.cam&&R&&R.length){let k=-1;for(let i=0;i<R.length;i++)if(R[i].t<=rp.t)k=i;
+    on=k>=0&&(rp.r.navEnd==null||rp.t<=rp.r.navEnd);
+    if(on){if(rp.rk!==k){rp.rk=k;const r=R[k],cum=[0];for(let i=1;i<r.c.length;i++)cum.push(cum[i-1]+hav(r.c[i-1],r.c[i]));
+        rp.N={c:r.c,cum,total:cum[cum.length-1],dur:r.dur,steps:r.s,idx:0,re:r.re,t:r.t};
+        if(!rp.line)rp.line=L.polyline(r.c,{color:css('--route'),weight:7,opacity:.9,interactive:false}).addTo(rp.layer);
+        if(r.re&&rp.playing){$('navText').textContent='Маршрут перестроен';}}
+      const N=rp.N,pr=projectOnRoute(s.ll,N,true),along=N.cum[pr.i]+(N.cum[pr.i+1]-N.cum[pr.i])*pr.t,left=Math.max(0,N.total-along);
+      rp.line.setLatLngs([s.ll].concat(N.c.slice(pr.i+1)));
+      const sLeft=N.dur*left/Math.max(1,N.total),arr=new Date(rp.r.id+(rp.t+sLeft)*1000);
+      $('navLeft').textContent=fmtMin(sLeft);$('navSub').textContent=`${fmtD(left)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`+(N.re?' · перестроен':'');
+      if(pr.d>(rp.mode==='car'?40:30)){$('navIcon').innerHTML='<path d="M12 20V5M6 11l6-6 6 6"/>';$('navIcon').style.transform='';$('navDist').textContent='';$('navText').textContent='Вне маршрута';rp.nextDist=null}
+      else{const st=N.steps.find(x=>x.at>along+3);if(st){setBanner(st,st.at-along);rp.nextDist=st.type==='arrive'?null:st.at-along}}}}
+  if(!on&&rp.line){map.removeLayer(rp.line);rp.line=null;rp.rk=-1;rp.nextDist=null}
+  document.body.classList.toggle('rpnav',on);document.body.classList.toggle('rpcam',!!rp.cam);
+  const v=s.kmh*U().k;$('spd').textContent=v<1?'0':v.toFixed(v<10?1:0)}
 function rpDraw(follow){const s=rpAt(rp.t);rp.mk.setLatLng(s.ll);const el=document.getElementById('rpMe');if(el&&s.head!=null)el.style.transform='rotate('+Math.round(s.head+bearing())+'deg)';
-  if(rp.cam)rpCamera(s);else if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
+  rpInstr(s);if(rp.cam)rpCamera(s);else if(follow&&!map.getBounds().pad(-0.15).contains(s.ll))map.panTo(s.ll,{animate:true,duration:.5});
   $('rpTime').textContent=fmtT(rp.t)+'/'+fmtT(rp.total);$('rpSpd').textContent=Math.round(s.kmh*U().k)+' '+U().sp;$('rpDist').textContent=fmtD(s.dist)+' '+U().d;
   if(!rp.seeking)$('rpSeek').value=Math.round(rp.t/rp.total*1000)}
 function rpLoop(ts){if(!rp||!rp.playing)return;const dt=rp.last?Math.min(0.25,(ts-rp.last)/1000):0;rp.last=ts;
@@ -587,7 +609,7 @@ $('rpPlay').onclick=()=>rpPlay(!rp.playing);
 $('rpSpeed').onclick=e=>{const b=e.target.closest('button');if(!b||!rp)return;rp.speed=+b.dataset.v;rpSpeedSync()};
 $('rpSeek').addEventListener('input',()=>{if(!rp)return;rp.seeking=true;rp.lt=null;rp.zs={};rp.t=$('rpSeek').value/1000*rp.total;rpDraw(true)});
 $('rpSeek').addEventListener('change',()=>{if(rp)rp.seeking=false});
-function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;shownBear=0;if(canRotate)map.setBearing(0);document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
+function endReplay(){if(!rp)return;rpPlay(false);map.removeLayer(rp.layer);rp=null;document.body.classList.remove('rpnav','rpcam');$('spd').textContent='0';shownBear=0;if(canRotate)map.setBearing(0);document.body.classList.remove('replaying');renderTracks();openSheet('tracks')}
 $('rpClose').onclick=endReplay;
 
 /* ---------- Поиск как в Google Maps: подсказки, список, карточка места ---------- */
@@ -870,10 +892,13 @@ function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=rout
   if(reroute)st.reroutes++;else if(rec)rec.name=routeName||'';
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo,grace:Date.now()+4000,stat:st};
   document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);
+  if(rec){if(!reroute&&routeName)rec.name=routeName;(rec.routes=rec.routes||[]).push({t:Math.round((Date.now()-rec.start)/1000),re:!!reroute,dur:Math.round(routeData.dur),
+    c:c.map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5]),
+    s:steps.map(x=>({at:Math.round(x.at),type:x.type,mod:x.mod,text:stepText(x)}))});rec.navEnd=null}
   if(!reroute){speak('Маршрут начат. '+(steps[0]?'Через '+sayDist(steps[0].at)+' '+lc1(steps[0].verbal||stepText(steps[0])):''))}else speak('Маршрут перестроен');
   if(last)navUpdate(last.ll,lastKmh,10);else{$('navDist').textContent='';$('navText').textContent='Жду сигнал GPS…'}}
 $('navGo').onclick=()=>{if(!routeData)return;if(!last){toast('Жду сигнал GPS, чтобы начать…');}startNav(false)};
-function endNav(){nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
+function endNav(){if(rec&&nav)rec.navEnd=Math.round((Date.now()-rec.start)/1000);nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>finishNav(false);
 function finishNav(arrived){if(!nav)return;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
@@ -896,11 +921,14 @@ async function redoTrip(){if(!lastTrip)return;closeAll();if(S.mode!==lastTrip.mo
 $('sumAgain').onclick=redoTrip;let lastSaved=null;$('sumReplay').onclick=()=>{if(lastSaved)startReplay(lastSaved)};
 $('sumDone').onclick=()=>{closeAll();clearRoute()};
 
-function projectOnRoute(ll){const c=nav.c,lo=Math.max(0,nav.idx-3),hi=Math.min(c.length-1,nav.idx+80);
-  const k=Math.cos(ll[0]*Math.PI/180),P=p=>[(p[1]-ll[1])*k*111320,(p[0]-ll[0])*110540];let best={d:1e9,i:nav.idx,t:0};
+function projectOnRoute(ll,N=nav,full=false){const c=N.c,lo=full?0:Math.max(0,N.idx-3),hi=full?c.length-1:Math.min(c.length-1,N.idx+80);
+  const k=Math.cos(ll[0]*Math.PI/180),P=p=>[(p[1]-ll[1])*k*111320,(p[0]-ll[0])*110540];let best={d:1e9,i:N.idx||0,t:0};
   for(let i=lo;i<hi;i++){const a=P(c[i]),b=P(c[i+1]),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy;let t=L2?-(a[0]*dx+a[1]*dy)/L2:0;t=Math.max(0,Math.min(1,t));
     const x=a[0]+t*dx,y=a[1]+t*dy,d=Math.hypot(x,y);if(d<best.d)best={d,i,t}}
   return best}
+function setBanner(st,dTo){$('navDist').textContent=fmtDist(dTo);$('navText').textContent=stepText(st);
+  if(st.type==='arrive'){$('navIcon').innerHTML=ARRIVE_IC;$('navIcon').style.transform=''}
+  else{$('navIcon').innerHTML='<path d="M12 20V5M6 11l6-6 6 6"/>';$('navIcon').style.transform=`rotate(${ANG[st.mod]||0}deg)`}}
 const ARRIVE_IC='<path d="M6 21V4h11l-2 4 2 4H6"/>';
 function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={car:40,bike:30,foot:25}[S.mode];
   if(pr.d>thr&&acc<Math.max(40,pr.d/2)&&Date.now()>(nav.grace||0)){nav.off++;
@@ -914,9 +942,7 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={c
   $('navLeft').textContent=fmtMin(sLeft);$('navSub').textContent=`${fmtD(left)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
   if(left<(S.mode==='car'?30:20)&&nav.stat.driven>=Math.min(60,nav.total*0.5)){speak('Вы прибыли');finishNav(true);return}   // «Заново» у самой цели не завершает сразу
   const st=nav.steps.find(s=>s.at>along+3);if(!st){nav.nextDist=null;return}const dTo=st.at-along,i=nav.steps.indexOf(st);nav.nextDist=st.type==='arrive'?null:dTo;
-  $('navDist').textContent=fmtDist(dTo);$('navText').textContent=stepText(st);
-  if(st.type==='arrive'){$('navIcon').innerHTML=ARRIVE_IC;$('navIcon').style.transform=''}
-  else{$('navIcon').innerHTML='<path d="M12 20V5M6 11l6-6 6 6"/>';$('navIcon').style.transform=`rotate(${ANG[st.mod]||0}deg)`}
+  setBanner(st,dTo);
   const far=S.mode==='car'?(kmh>70?1000:400):150,near=S.mode==='car'?(kmh>70?250:80):30;
   if(dTo<=near&&!nav.spoken[i+'n']){nav.spoken[i+'n']=nav.spoken[i+'f']=1;speak(st.verbal||stepText(st))}
   else if(dTo<=far&&dTo>near*1.8&&!nav.spoken[i+'f']){nav.spoken[i+'f']=1;speak('Через '+sayDist(dTo)+' '+lc1(st.verbal||stepText(st)))}}
