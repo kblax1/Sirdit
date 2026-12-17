@@ -172,7 +172,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .simulating.simhid #simBar{display:none}
 .simroute .simdir,.simroute #simPilot{display:none}
 #simFab{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(var(--bh,150px) + 10px);width:52px;height:52px;border-radius:50%;font-size:22px;display:none}
-.simulating.simhid #simFab{display:grid}.simulating .locate,.simulating #navEnd{display:none!important}
+.simulating.simhid #simFab{display:grid}.simulating #navEnd{display:none!important}
 .simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .simrow{display:flex;gap:6px;flex-wrap:wrap}.chip2.stop{color:var(--rec)}
 .simctl{display:flex;justify-content:space-between;gap:10px;align-items:center}
@@ -195,6 +195,10 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .ropt{flex:1 0 auto;min-width:104px;max-width:180px;text-align:left;border:2px solid var(--line);border-radius:12px;padding:7px 10px;display:flex;flex-direction:column;gap:1px}
 .ropt b{font:700 17px var(--num)}.ropt span{font-size:12px;color:var(--muted);white-space:nowrap}.ropt small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
 .ropt.on{border-color:var(--route);background:color-mix(in srgb,var(--route) 10%,var(--panel))}.ropt.on b{color:var(--route)}
+#recenterBtn{position:absolute;z-index:516;left:50%;transform:translateX(-50%);bottom:calc(var(--bh,150px) + 14px);display:none;align-items:center;gap:6px;
+  padding:10px 18px;border-radius:999px;font-weight:700;color:var(--route);font-size:15px}
+.driving.unfollow #recenterBtn{display:flex}
+.simulating:not(.simhid) #recenterBtn{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 120px)}.simulating:not(.simhid) .locate{display:none!important}.replaying #recenterBtn{display:none!important}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -288,6 +292,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   <div class="simctl"><div class="simdir"><button id="simL" aria-label="Налево">◀</button><button id="simS" aria-label="Прямо">▲</button><button id="simR" aria-label="Направо">▶</button></div>
     <div class="simped"><button id="simBrake">Тормоз</button><button id="simGas">Газ</button></div></div>
 </div>
+<button class="card" id="recenterBtn"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Вернуться</button>
 <div class="card bottom">
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="navProf"><div class="nptxt" id="navProfTxt"></div><div id="navProfSvg"></div></div>
@@ -380,7 +385,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.41 бета';
+const VERSION='0.42 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -443,9 +448,18 @@ function autoZoom(kmh){if(S.mode!=='car')return MODE[S.mode].zoom;return kmh<15?
 const meIcon=L.divIcon({className:'',html:'<div class="me" id="meEl"><i></i><svg class="arrow" viewBox="0 0 24 24"><path d="M12 2.5 19.5 21 12 16.8 4.5 21z"/></svg></div>',iconSize:[38,38],iconAnchor:[19,19]});
 const me=L.marker(view.c,{icon:meIcon,interactive:false,keyboard:false});
 let follow=true,last=null,lastKmh=0,lastHead=-1,curZoomBand=null;
-function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v)}
-$('followBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…');return}setFollow(true);curZoomBand=null;placeMap(last.ll,lastKmh,false)};
-map.on('dragstart',()=>setFollow(false));
+function setFollow(v){follow=v;$('followBtn').classList.toggle('on',v);document.body.classList.toggle('unfollow',!v);if(v)clearTimeout(backT)}
+/* как в Apple Maps: тронули карту в поездке — она замирает; через 8 с без касаний сама возвращается к вам */
+let backT=null;
+function recenter(){if(!last){toast('Жду сигнал GPS…');return}setFollow(true);curZoomBand=null;placeMap(last.ll,lastKmh,true);if(driving&&headUp&&heading!=null)rotateTo(-heading,true)}
+function scheduleBack(){clearTimeout(backT);if(driving&&!follow)backT=setTimeout(()=>{if(driving&&!follow)recenter()},8000)}
+{const mc=document.getElementById('map');
+  mc.addEventListener('pointerdown',()=>{if(driving){clearTimeout(backT)}},{passive:true});
+  mc.addEventListener('pointerup',scheduleBack,{passive:true});mc.addEventListener('pointercancel',scheduleBack,{passive:true});
+  mc.addEventListener('wheel',()=>{if(driving){setFollow(false);scheduleBack()}},{passive:true});}
+$('followBtn').onclick=recenter;$('recenterBtn').onclick=recenter;
+map.on('dragstart',()=>setFollow(false));map.on('zoomstart',e=>{if(driving&&touchZoom)setFollow(false)});
+let touchZoom=false;document.getElementById('map').addEventListener('touchstart',e=>{touchZoom=e.touches.length>1;if(touchZoom&&driving)setFollow(false)},{passive:true});document.getElementById('map').addEventListener('touchend',()=>{touchZoom=false;scheduleBack()},{passive:true});
 function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
 function onPos(p,fromSim){if(sim&&!fromSim)return;
   const ll=[p.coords.latitude,p.coords.longitude],acc=p.coords.accuracy,t=p.timestamp;
@@ -509,15 +523,15 @@ function updateMe(ll,kmh,gpsHead,acc){
   const minV={car:6,bike:4,foot:2.5}[S.mode];moving=kmh>=minV;
   if(gpsHead!=null&&!isNaN(gpsHead)&&kmh>=minV&&acc<50)heading=gpsHead;
   else if(S.mode==='foot'&&compassHead!=null)heading=compassHead;           // пешком на месте — по компасу
-  if(driving&&headUp&&heading!=null)rotateTo(-heading);
+  if(driving&&headUp&&follow&&heading!=null)rotateTo(-heading);
   setArrow();if(follow)placeMap(ll,kmh,true)}
 /* компас телефона: пешком, когда GPS не знает направления */
 function onOrient(e){let a=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute||e.type==='deviceorientationabsolute')&&e.alpha!=null?360-e.alpha:null;
   if(a==null)return;a=(a+(screen.orientation?.angle||0))%360;compassHead=a;
-  if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp)rotateTo(-a);else setArrow()}}
+  if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp&&follow)rotateTo(-a);else setArrow()}}
 let orientOn=false;function orient(on){if(on===orientOn)return;orientOn=on;const ev='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
   if(on)addEventListener(ev,onOrient);else{removeEventListener(ev,onOrient);compassHead=null}}
-function enterDrive(){if(driving)return;driving=true;liveZ.z=liveZ.q=liveZ.tm=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
+function enterDrive(){if(driving)return;driving=true;clearTimeout(backT);liveZ.z=liveZ.q=liveZ.tm=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
   $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
   keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
   if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
@@ -1129,7 +1143,7 @@ function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=rout
   const st=reroute&&nav?nav.stat:{t0:Date.now(),planDur:routeData.dur,planDist:routeData.dist,driven:0,max:0,reroutes:0,prev:null,mode:S.mode,name:routeName};
   if(reroute)st.reroutes++;else if(rec)rec.name=routeName||'';
   nav={c,cum,total:cum[cum.length-1],dur:routeData.dur,steps,idx:0,off:0,spoken:{},rerouting:false,dest:routeTo,grace:Date.now()+4000,stat:st};
-  document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();setFollow(true);navProfSetup();altLayer.clearLayers();
+  document.body.classList.add('navigating');closeSheets();setVoiceBtn();enterDrive();if(!reroute)setFollow(true);navProfSetup();altLayer.clearLayers();
   if(rec){if(!reroute&&routeName)rec.name=routeName;(rec.routes=rec.routes||[]).push({t:Math.round((Date.now()-rec.start)/1000),re:!!reroute,dur:Math.round(routeData.dur),
     c:c.map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5]),
     s:steps.map(x=>({at:Math.round(x.at),type:x.type,mod:x.mod,text:stepText(x)}))});rec.navEnd=null}
@@ -1299,7 +1313,7 @@ function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.
     while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
       rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;}}
   const p=simPos(),kmh=sim.v*3.6;heading=brg(sim.edge.from.ll,sim.edge.to.ll);if(sim.tick%10===0)simPrefetch(p);moving=kmh>1||driving;lastKmh=kmh;
-  if(!map.hasLayer(me))me.addTo(map);me.setLatLng(p);setArrow();if(driving&&headUp)rotateTo(-heading);if(follow)placeMap(p,kmh,false);
+  if(!map.hasLayer(me))me.addTo(map);me.setLatLng(p);setArrow();if(driving&&headUp&&follow)rotateTo(-heading);if(follow)placeMap(p,kmh,false);
   const v=kmh*U().k;$('spd').textContent=v<1?'0':v.toFixed(v<10?1:0);
   if(now-sim.lastGps>=1000){sim.lastGps=now;onPos({coords:{latitude:p[0],longitude:p[1],accuracy:5,speed:sim.v,heading},timestamp:now},true)}
   if(++sim.tick%3===0)simInfo(ah)}
