@@ -437,7 +437,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.66 бета';
+const VERSION='0.67 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -491,7 +491,7 @@ let netBusy=0,netT=0,netN=0;
 if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{const d=e.data||{};if(d.t!=='net')return;
   netN=Math.max(0,netN+d.n);clearTimeout(netT);if(netN>0){if(!netBusy)netT=setTimeout(()=>{if(netN>0&&!netBusy)netBusy=busyStart('Карта из интернета')},300)}else netT=setTimeout(()=>{if(netBusy){busyEnd(netBusy);netBusy=0}},400)});
 function zoneMaxAt(z,x,y){const n=2**z,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));return zoneMaxLL(lat,lon)}
-function zoneMaxLL(lat,lon){let m=0;try{for(const q of zones)if((q.st==='ok'||q.st==='part')&&lat>=q.bb[0]&&lat<=q.bb[2]&&lon>=q.bb[1]&&lon<=q.bb[3])m=Math.max(m,q.zmax)}catch{}return m}
+function zoneMaxLL(lat,lon){let m=0;try{for(const q of zones)if(q.st!=='wait'&&lat>=q.bb[0]&&lat<=q.bb[2]&&lon>=q.bb[1]&&lon<=q.bb[3])m=Math.max(m,q.zmax)}catch{}return m}
 /* внутри скачанной зоны: подробнее её — просто растягиваем скачанные плитки (как делает сама карта), без интернета и без нагрузки */
 let nativeZ=null;function fitNative(){if(!tiles||!tiles.options)return;const c=map.getCenter(),zm=zoneMaxLL(c.lat,c.lng),def=STYLES[curStyle].max,v=zm&&zm<def?zm:def;
   if(v!==tiles.options.maxNativeZoom){tiles.options.maxNativeZoom=v;nativeZ=v;if(tiles.redraw)tiles.redraw()}}
@@ -1883,7 +1883,7 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
     if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
     else{z.st=fail>3+seen.size*0.03?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
       toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью — нажмите «Докачать»',3500)}}
-  finally{busyEnd(bid);zSave();zJob=null;renderZones();storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
+  finally{busyEnd(bid);zSave();zJob=null;renderZones();try{fitNative()}catch{}storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
 /* кусок дорог (z12 ≈ 10×7 км или z13 ≈ 5×4 км); уже скачанный — пропускаем. Возвращает список участков или null */
 async function zBlock(Lv,X,Y,force,wi=0){const f=2**(15-Lv),kids=[];for(let dx=0;dx<f;dx++)for(let dy=0;dy<f;dy++)kids.push((X*f+dx)+'/'+(Y*f+dy));const ix=rdIndex();
   if(!force&&kids.every(k=>ix['rd2:'+k])){kids.forEach(k=>rdTouch('rd2:'+k,null,true));return kids}
