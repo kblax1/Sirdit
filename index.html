@@ -329,6 +329,9 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
         <div class="seg" id="zoomSeg" style="flex:1"><button data-v="14">Обзор</button><button data-v="15">Город</button><button data-v="16">Улицы</button></div></div>
       <div class="bar" id="dlBar" hidden><i></i></div>
       <div class="row"><button class="btn" id="dlBtn">Скачать этот район</button><button class="btn danger" id="clearTiles">Удалить карты</button></div>
+      <div class="row"><span class="note">Место под дороги для имитации:</span>
+        <div class="seg" id="rdSeg" style="flex:1"><button data-v="25">25 МБ</button><button data-v="100">100 МБ</button><button data-v="250">250 МБ</button></div></div>
+      <div class="row"><button class="btn ghost" id="clearRoads" hidden>Очистить дороги для имитации</button></div>
       <div class="note" id="storageInfo"></div>
     </div>
     <div class="group"><div class="label">Обновление приложения</div>
@@ -370,7 +373,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.37 бета';
+const VERSION='0.38 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -389,7 +392,7 @@ const kv={_p:null,open(){return this._p||(this._p=new Promise((ok,no)=>{const r=
 const db={all:()=>kv.all('tracks'),put:v=>kv.put('tracks',v),del:k=>kv.del('tracks',k)};
 
 /* ---------- Настройки ---------- */
-const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15,pace:14,zoomAdj:0,profile:'auto',avoid:{car:{},bike:{},foot:{}}},LS.get('settings',{}));
+const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15,pace:14,zoomAdj:0,profile:'auto',rdMB:25,avoid:{car:{},bike:{},foot:{}}},LS.get('settings',{}));
 if(![13,17,21].includes(S.pace))S.pace=13;
 if(!S.avoid||typeof S.avoid!=='object')S.avoid={};['car','bike','foot'].forEach(k=>S.avoid[k]=S.avoid[k]||{});
 const save=()=>LS.set('settings',S);
@@ -1150,27 +1153,44 @@ const LIM={motorway:29,motorway_link:15,trunk:25,trunk_link:14,primary:19.4,prim
 function simLimit(hw){if(G.mode==='foot')return sim&&sim.gas?2.8:1.4;if(G.mode==='bike'){const v=S.pace/3.6*1.15;return /path|track/.test(hw)?v*0.8:v}return LIM[hw]||11}
 function tileXY(ll){const n=2**SIMZ,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
 function tileBB(x,y){const n=2**SIMZ,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};return[lat(y+1),lon(x),lat(y),lon(x+1)]}
-function addWay(w){const ids=w.nodes,geo=w.geometry;if(!ids||!geo||ids.length!==geo.length)return;const t=w.tags||{},hw=t.highway;
-  let ow=0;if(G.mode!=='foot'){if(/^(yes|1|true)$/.test(t.oneway)||hw==='motorway'||hw==='motorway_link'||t.junction==='roundabout')ow=1;else if(t.oneway==='-1')ow=-1;
-    if(G.mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}
-  for(let i=0;i<ids.length;i++)if(!G.nodes.has(ids[i]))G.nodes.set(ids[i],{id:ids[i],ll:[geo[i].lat,geo[i].lon],e:[]});
-  for(let i=0;i<ids.length-1;i++){const a=G.nodes.get(ids[i]),b=G.nodes.get(ids[i+1]),key=w.id+':'+i;if(a===b||a.e.some(x=>x.key===key))continue;
-    const len=hav(a.ll,b.ll),name=t.name||t.ref||'';
-    a.e.push({key,from:a,to:b,len,hw,name,ok:ow!==-1});b.e.push({key,from:b,to:a,len,hw,name,ok:ow!==1})}}
-async function loadTile(x,y,prio){const k=x+'/'+y;if(G.tiles.has(k))return true;if(G.loading.has(k))return G.loading.get(k);
-  const bb=tileBB(x,y).map(v=>v.toFixed(5)).join(',');
-  const pr=(async()=>{const q=`[out:json][timeout:30];way["highway"~"^(${SIM_HW[G.mode]})$"](${bb});out body geom qt;`;
-    const js=await (prio?overpass(q):overpassBg(q));if(!js)return false;js.elements.forEach(addWay);G.tiles.add(k);return true})();
-  G.loading.set(k,pr);const ok=await pr;G.loading.delete(k);return ok}
-G.areas=[];
-async function loadArea(ll,R,quick){if(G.areas.some(a=>hav(a.ll,ll)<a.R-250))return true;const a={ll,R,ok:false};G.areas.push(a);
-  const q=`[out:json][timeout:20];way["highway"~"^(${SIM_HW[G.mode]})$"](around:${R},${ll[0].toFixed(5)},${ll[1].toFixed(5)});out body geom qt;`;
-  const js=quick?await overpassRaw(q,15000,1):await overpassBg(q);
-  if(!js){G.areas.splice(G.areas.indexOf(a),1);return false}js.elements.forEach(addWay);a.ok=true;return true}
-/* дороги впереди по ходу — догружаются заранее */
-function simPrefetch(p){if(!sim||sim.routeOnly)return;const ahead=dest(p,heading,450);if(!G.areas.some(a=>hav(a.ll,ahead)<a.R-300))loadArea(ahead,800,false)}
-function ensureTiles(ll,prio){const [x,y]=tileXY(ll);const c=loadTile(x,y,prio);
-  for(const dx of[-1,0,1])for(const dy of[-1,0,1])if(dx||dy)loadTile(x+dx,y+dy,false);return c}
+/* ---------- Дороги для имитации: участки ~1 км, сохраняются в телефоне компактно ---------- */
+const RDZ=15;const rdMaxMB=()=>+S.rdMB||25;
+function rdXY(ll){const n=2**RDZ,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
+function rdBB(x,y){const n=2**RDZ,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};return[lat(y+1),lon(x),lat(y),lon(x+1)]}
+function owCode(t,mode){const hw=t.highway;let ow=0;if(mode!=='foot'){if(/^(yes|1|true)$/.test(t.oneway)||hw==='motorway'||hw==='motorway_link'||t.junction==='roundabout')ow=1;else if(t.oneway==='-1')ow=-1;
+  if(mode==='bike'&&(t['oneway:bicycle']==='no'||t['cycleway']==='opposite'))ow=0}return ow}
+/* компактно: номера точек — Float64Array, координаты — Int32Array (×1e6), без названий */
+function encWays(els,mode){const out=[];let bytes=0;for(const w of els){if(!w.nodes||!w.geometry||w.nodes.length!==w.geometry.length)continue;const t=w.tags||{};
+  const n=new Float64Array(w.nodes),c=new Int32Array(w.nodes.length*2);w.geometry.forEach((g,i)=>{c[2*i]=Math.round(g.lat*1e6);c[2*i+1]=Math.round(g.lon*1e6)});
+  out.push({i:w.id,h:t.highway,o:owCode(t,mode),n,c});bytes+=n.byteLength+c.byteLength+24}return{ways:out,bytes}}
+function addWayCore(id,ids,lat,lon,hw,ow,name){
+  for(let i=0;i<ids.length;i++)if(!G.nodes.has(ids[i]))G.nodes.set(ids[i],{id:ids[i],ll:[lat(i),lon(i)],e:[]});
+  for(let i=0;i<ids.length-1;i++){const a=G.nodes.get(ids[i]),b=G.nodes.get(ids[i+1]),key=id+':'+i;if(a===b||a.e.some(x=>x.key===key))continue;
+    const len=hav(a.ll,b.ll);a.e.push({key,from:a,to:b,len,hw,name,ok:ow!==-1});b.e.push({key,from:b,to:a,len,hw,name,ok:ow!==1})}}
+function addWay(w){const ids=w.nodes,geo=w.geometry;if(!ids||!geo||ids.length!==geo.length)return;const t=w.tags||{};
+  addWayCore(w.id,ids,i=>geo[i].lat,i=>geo[i].lon,t.highway,owCode(t,G.mode),t.name||t.ref||'')}
+function addWayEnc(w){addWayCore(w.i,Array.from(w.n),i=>w.c[2*i]/1e6,i=>w.c[2*i+1]/1e6,w.h,w.o,'')}
+function rdIndex(){return LS.get('rdIndex',{})}
+async function rdTouch(key,bytes){const ix=rdIndex();ix[key]={t:Date.now(),b:bytes!=null?bytes:((ix[key]&&ix[key].b)||0)};LS.set('rdIndex',ix)}
+async function rdPrune(){const ix=rdIndex(),keys=Object.keys(ix).sort((a,b)=>ix[a].t-ix[b].t);let mb=keys.reduce((s,k)=>s+ix[k].b,0)/1048576,n=keys.length;
+  while((mb>rdMaxMB()||n>rdMaxMB()*12)&&keys.length){const k=keys.shift();if(G.tiles.has(k))continue;try{await kv.del('ways',k)}catch{}mb-=ix[k].b/1048576;n--;delete ix[k]}   // самые старые — вон
+  LS.set('rdIndex',ix)}
+async function loadTileC(x,y,mode,how){const key=`rd:${mode}:${x}/${y}`;if(G.tiles.has(key))return true;if(G.loading.has(key))return G.loading.get(key);
+  const pr=(async()=>{const saved=await kv.get('ways',key);
+    if(saved&&saved.w){if(G.mode===mode)saved.w.forEach(addWayEnc);G.tiles.add(key);rdTouch(key);return true}
+    if(how==='cache'||!navigator.onLine)return false;
+    const bb=rdBB(x,y).map(v=>v.toFixed(5)).join(','),q=`[out:json][timeout:25];way["highway"~"^(${SIM_HW[mode]})$"](${bb});out body geom qt;`;
+    const js=how==='quick'?await overpassRaw(q,15000,1):how==='dl'?await overpass(q):await overpassBg(q);if(!js)return false;
+    const {ways,bytes}=encWays(js.elements,mode);if(G.mode===mode)ways.forEach(addWayEnc);G.tiles.add(key);
+    try{await kv.put('ways',{id:key,w:ways,t:Date.now()});await rdTouch(key,bytes);rdPrune()}catch{}return true})();
+  G.loading.set(key,pr);const ok=await pr;G.loading.delete(key);return ok}
+/* вокруг точки: свой участок сразу, соседние — из памяти телефона или в фоне */
+async function roadsAround(ll,how){const [x,y]=rdXY(ll),m=G.mode;const ok=await loadTileC(x,y,m,how);
+  const fx=(ll[1]+180)/360*2**RDZ-x,fy=(1-Math.log(Math.tan(ll[0]*Math.PI/180)+1/Math.cos(ll[0]*Math.PI/180))/Math.PI)/2*2**RDZ-y;
+  const nb=[[fx<0.5?-1:1,0],[0,fy<0.5?-1:1],[fx<0.5?-1:1,fy<0.5?-1:1]];                       // ближайшие соседи
+  for(const [dx,dy] of nb)loadTileC(x+dx,y+dy,m,how==='quick'?'bg':how);return ok}
+/* дороги впереди по ходу — заранее (из памяти телефона или с сервера) */
+function simPrefetch(p){if(!sim||sim.routeOnly)return;roadsAround(dest(p,heading,350),'bg')}
 /* куда ведёт ребро дальше (~30 м по продолжению) — для угла поворота */
 function walkAhead(e,m){let cur=e,acc=e.len,n=0;while(acc<m&&n<40){const nx=cur.to.e.filter(x=>x.key!==cur.key);if(nx.length!==1)break;cur=nx[0];acc+=cur.len;n++}return cur.to.ll}
 function cands(B,inE){return B.e.filter(x=>x.ok&&x.key!==inE.key)}
@@ -1199,14 +1219,14 @@ function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
       let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;
       const score=d+(dir!=null?Math.abs(angDiff(brg(a.ll,e.to.ll),dir))*0.4:0);if(!best||score<best.score)best={score,d,e,s:t*e.len}}}
   return best&&best.d<250?best:null}
-function buildRouteGraph(c){G.nodes.clear();G.areas=[{ll:c[0],R:1e9,ok:true}];
+function buildRouteGraph(c){G.nodes.clear();G.tiles.clear();G.routeOnly=true;
   const hw=G.mode==='car'?'residential':G.mode==='bike'?'cycleway':'footway';
   addWay({id:-1,nodes:c.map((_,i)=>-(i+2)),geometry:c.map(p=>({lat:p[0],lon:p[1]})),tags:{highway:hw,oneway:G.mode==='car'?'yes':'no'}})}
 async function startSim(){if(!routeData){toast('Сначала постройте маршрут');return}if(!navigator.onLine){toast('Для загрузки дорог нужен интернет');return}
-  if(sim)stopSim();if(G.mode!==S.mode||G.areas.some(a=>a.R>=1e9)){G.nodes.clear();G.tiles.clear();G.areas=[];G.mode=S.mode}
+  if(sim)stopSim();if(G.mode!==S.mode||G.routeOnly){G.nodes.clear();G.tiles.clear();G.routeOnly=false;G.mode=S.mode}
   const c=routeData.coords,st=c[0];let k=1;while(k<c.length-1&&hav(st,c[k])<40)k++;const dir=brg(st,c[k]);   // направление первых ~40 м маршрута
   toast('Загружаю дороги вокруг…',50000);let routeOnly=false;
-  let sn=(await loadArea(st,S.mode==='car'?700:450,true))&&snapTo(st,dir);
+  let sn=(await roadsAround(st,'quick'))&&snapTo(st,dir);
   if(!sn){routeOnly=true;buildRouteGraph(c);sn=snapTo(st,dir)}             // сервер дорог не ответил — едем точно по маршруту
   if(!sn){toast('Не получилось начать имитацию');return}
   toast(routeOnly?'Сервер дорог не ответил — еду точно по маршруту, без выбора поворотов':'Поехали!',routeOnly?4500:1200);
@@ -1328,7 +1348,7 @@ let sigT=null;map.on('moveend zoomend',()=>{clearTimeout(sigT);sigT=setTimeout(r
 /* ---------- Настройки: тема, стиль, единицы ---------- */
 function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
   seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
-segBind('themeSeg','theme',applyTheme);segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings()});segBind('zoomAdjSeg','zoomAdj',()=>{liveZ.z=liveZ.q=liveZ.tm=null;curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)});segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
+segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings()});segBind('zoomAdjSeg','zoomAdj',()=>{liveZ.z=liveZ.q=liveZ.tm=null;curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)});segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
 function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
   b.onclick=()=>{S.style=k;save();renderStyles();applyStyle();estimate()};el.appendChild(b)})}
@@ -1351,13 +1371,19 @@ $('dlBtn').onclick=async()=>{if(dlRunning){dlRunning=false;return}const t=tileLi
   const next=async()=>{while(dlRunning&&t.length){const c=t.shift();try{const r=await fetch(L.Util.template(tpl,{s:'a',...c}),{mode:'cors'});if(!r.ok)fail++}catch{fail++}
     done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%'}};
   await Promise.all([next(),next(),next(),next()]);
-  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}ovDrawnKey='';drawOverlay()}}
+  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}
+    const b=map.getBounds(),[x0,y0]=rdXY([b.getNorth(),b.getWest()]),[x1,y1]=rdXY([b.getSouth(),b.getEast()]);
+    if((x1-x0+1)*(y1-y0+1)<=60){$('dlBtn').textContent='Дороги для имитации…';const gm=G.mode;G.mode=S.mode;
+      for(let x=x0;x<=x1&&dlRunning;x++)for(let y=y0;y<=y1&&dlRunning;y++)await loadTileC(x,y,S.mode,'dl');if(gm&&gm!==S.mode)G.mode=gm}ovDrawnKey='';drawOverlay()}}
   toast(dlRunning?(fail?`Готово, не скачалось: ${fail}`:'Район сохранён для офлайна'):'Загрузка остановлена');
   dlRunning=false;$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
 $('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
-  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();toast('Сохранённые карты удалены');storageInfo()};
+  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
 async function storageInfo(){try{const c=await caches.open('sirdit-tiles'),n=(await c.keys()).length,e=await navigator.storage.estimate();
-  $('storageInfo').textContent=`Сохранено плиток: ${n}. Занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`}catch{$('storageInfo').textContent=''}}
+  const ix=rdIndex(),rk=Object.keys(ix),rmb=rk.reduce((s,k)=>s+ix[k].b,0)/1048576;
+  $('storageInfo').textContent=`Сохранено плиток: ${n}. Дороги для имитации: ${rk.length} участков, ${rmb<0.1?'<0,1':rmb.toFixed(1).replace('.',',')} МБ (предел ${rdMaxMB()} МБ — старые удаляются сами). Всего занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`;
+  $('clearRoads').hidden=!rk.length}catch{$('storageInfo').textContent=''}}
+$('clearRoads').onclick=async()=>{const ix=rdIndex();for(const k of Object.keys(ix)){try{await kv.del('ways',k)}catch{}}LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Дороги для имитации удалены');storageInfo()};
 
 /* ---------- Ручное обновление ---------- */
 let reg=null;
