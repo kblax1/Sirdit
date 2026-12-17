@@ -55,6 +55,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #results{max-height:55vh;overflow-y:auto}
 .rn{display:flex;justify-content:space-between;gap:10px}.rn span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rn em{font-style:normal;color:var(--accent);font-weight:600;flex:none;font-variant-numeric:tabular-nums}
+.sughint{padding:12px 14px;color:var(--muted);font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px}
 #results .chips button{width:auto;display:inline-block;border:1px solid var(--line);border-radius:999px;padding:8px 14px;background:var(--soft)}
 
@@ -324,7 +325,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.26 бета';
+const VERSION='0.27 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -706,7 +707,8 @@ function fromPhoton(f){const p=f.properties,isHouse=p.type==='house'||(!p.name&&
     osm:{type:{N:'node',W:'way',R:'relation'}[p.osm_type],id:p.osm_id},junk:JUNK.test(p.osm_value||'')||JUNK.test(p.type||'')||p.osm_key==='boundary'}}
 function bboxAround(ll,km){const dl=km/111,dn=km/(111*Math.cos(ll[0]*Math.PI/180));return[ll[1]-dn,ll[0]-dl,ll[1]+dn,ll[0]+dl]}
 async function photon(q,n,extra='',km=null){const ll=here();const bb=km?'&bbox='+bboxAround(ll,km).map(v=>v.toFixed(4)).join(','):'';
-  const js=await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${ll[0].toFixed(5)}&lon=${ll[1].toFixed(5)}&location_bias_scale=0.1&zoom=14&limit=${n}${bb}${extra}`,{},12000);
+  const base=`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${ll[0].toFixed(5)}&lon=${ll[1].toFixed(5)}&limit=${n}${bb}${extra}`;
+  let js;try{js=await getJSON(base+'&location_bias_scale=0.1&zoom=14',{},12000)}catch{js=await getJSON(base,{},12000)}   // если сервер не знает доп. параметров — без них
   return js.features.map(fromPhoton).filter(p=>!p.junk&&(!km||hav(ll,p.ll)<=km*1500))}
 /* «356», «356 ren», «3568 Baxter» → адреса рядом, у которых номер дома начинается с этих цифр */
 async function addrPrefix(q){const m=q.match(/^(\d{1,6})[a-z]?\s*(.*)$/i);if(!m)return[];const num=m[1],st=m[2].trim();
@@ -749,7 +751,9 @@ $('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(su
     cats.forEach(c=>{const b=document.createElement('button');b.innerHTML=`<span class="rn"><b>${esc(c.t)}</b><em>рядом</em></span><small>Искать все места этого типа</small>`;
       b.onclick=()=>{$('q').value=c.t;catSearch(c)};list.appendChild(b)});
     places.forEach(p=>{const b=document.createElement('button');b.innerHTML=rowHTML(p);b.onclick=()=>{sugBox.hidden=true;$('q').blur();openPlace(p,false)};list.appendChild(b)});
-    if(!cats.length&&!places.length){sugBox.hidden=true;return}sugBox.appendChild(list);sugBox.hidden=false},350)});
+    if(!cats.length&&!places.length){
+      sugBox.innerHTML=`<div class="sughint">${/^\d/.test(q)?'Рядом нет адресов с таким номером дома на карте OpenStreetMap. Допишите улицу (например «'+esc(q.split(' ')[0])+' Main St») и нажмите 🔍 — тогда поиск пойдёт по базе адресов США.':navigator.onLine?'Ничего не нашлось рядом. Нажмите 🔍 на клавиатуре, чтобы искать шире.':'Нет интернета — поиск не работает.'}</div>`;sugBox.hidden=false;return}
+    sugBox.appendChild(list);sugBox.hidden=false},350)});
 map.on('click',()=>{sugBox.hidden=true});
 
 /* Список результатов внизу, точки на карте */
