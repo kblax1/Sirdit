@@ -47,6 +47,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .search input::placeholder{color:var(--muted)}
 .qclear{width:36px;height:36px;margin-right:-6px;display:grid;place-items:center;border-radius:50%;background:var(--soft);flex:none}.qclear svg{width:18px;height:18px}
 .sq{width:48px;height:48px;display:grid;place-items:center;flex:none}
+#devRecBtn{position:relative}#devRecBtn .rd{fill:#e0393e;stroke:none}#devRecBtn.rec{background:#e0393e;color:#fff}#devRecBtn.rec .rd{fill:#fff;animation:recp 1.2s infinite}
+@keyframes recp{50%{opacity:.25}}#recTime{position:absolute;left:0;right:0;bottom:2px;font-size:9px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}#devRecBtn.rec svg{margin-top:-8px}
 #navSetBtn{display:none}.navigating #navSetBtn,.driving #navSetBtn{display:grid}.navigating #tripsBtn,.navigating .navhide{display:none!important}
 .navnote{display:none;font-size:13px;color:var(--accent);background:var(--soft);border-radius:10px;padding:8px 10px}.navigating .navnote{display:block}
 #results{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 64px);
@@ -85,10 +87,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;min-width:0}
 .stats b{font:600 16px var(--num);font-variant-numeric:tabular-nums;display:block}
 .stats span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-#recBtn{width:60px;height:60px;border-radius:50%;border:3px solid var(--rec);display:grid;place-items:center}
-#recBtn i{width:24px;height:24px;border-radius:50%;background:var(--rec)}
-#recBtn.on i{border-radius:4px;width:20px;height:20px}
-#recBtn.on{background:color-mix(in srgb,var(--rec) 14%,transparent)}
+
+#devRecBtn i{width:24px;height:24px;border-radius:50%;background:var(--rec)}
+#devRecBtn.on i{border-radius:4px;width:20px;height:20px}
+#devRecBtn.on{background:color-mix(in srgb,var(--rec) 14%,transparent)}
 
 /* Листы */
 .sheet{position:absolute;z-index:700;left:0;right:0;bottom:0;max-height:82%;background:var(--panel);border-top:1px solid var(--line);
@@ -278,6 +280,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 
 <div class="side">
   <button class="card sq" id="compassBtn" hidden aria-label="Поворот карты"><svg viewBox="0 0 24 24" id="compassNeedle"><path d="M12 3l4 9h-8z" fill="#e0393e" stroke="#e0393e"/><path d="M12 21l-4-9h8z"/></svg></button>
+  <button class="card sq" id="devRecBtn" aria-label="Подробная запись"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3.2" class="rd"/></svg><span id="recTime"></span></button>
   <button class="card sq" id="navSetBtn" aria-label="Настройки"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
   <button class="card sq" id="driveBtn" aria-label="Режим езды"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></svg></button>
 </div>
@@ -323,7 +326,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
     <button data-mode="bike"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5L15 9M8 6h3"/></svg>Велосипед</button>
   </div>
   <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div><div class="unit zoomtag" id="liveZoom"></div></div>
-  <div hidden><b id="dist"></b><span id="distUnit"></span><b id="time"></b><b id="avg"></b><b id="gps"></b><button id="recBtn"></button><button id="tracksBtn"></button></div>
+  <div hidden><b id="dist"></b><span id="distUnit"></span><b id="time"></b><b id="avg"></b><b id="gps"></b><button id="devRecBtn"></button><button id="tracksBtn"></button></div>
 </div>
 
 <div class="shade" id="shade" hidden></div>
@@ -400,7 +403,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
 <script>
-const VERSION='0.50 бета';
+const VERSION='0.51 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -476,7 +479,7 @@ $('followBtn').onclick=recenter;$('recenterBtn').onclick=recenter;
 map.on('dragstart',()=>setFollow(false));map.on('zoomstart',e=>{if(driving&&touchZoom)setFollow(false)});
 let touchZoom=false;document.getElementById('map').addEventListener('touchstart',e=>{touchZoom=e.touches.length>1;if(touchZoom&&driving)setFollow(false)},{passive:true});document.getElementById('map').addEventListener('touchend',()=>{touchZoom=false;scheduleBack()},{passive:true});
 function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
-function onPos(p,fromSim){if(sim&&!fromSim)return;
+function onPos(p,fromSim){if(rec&&rec.raw&&!fromSim)rawFix(p);if(sim&&!fromSim)return;
   const ll=[p.coords.latitude,p.coords.longitude],acc=p.coords.accuracy,t=p.timestamp;
   let v=p.coords.speed;if((v==null||isNaN(v))&&last){const dt=(t-last.t)/1000;v=dt>0?hav(last.ll,ll)/dt:0}
   const kmh=Math.max(0,(v||0)*3.6);lastKmh=kmh;
@@ -484,7 +487,7 @@ function onPos(p,fromSim){if(sim&&!fromSim)return;
   $('gps').textContent=S.units==='mi'?'±'+Math.round(acc*3.281)+' фт':'±'+Math.round(acc)+' м';
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(ll);
   updateMe(ll,kmh,p.coords.heading,acc);
-  if(rec&&acc<40)recPoint(ll,kmh);
+  if(rec&&acc<40&&!fromSim)recPoint(ll,kmh);
   if(acc<40){trail.push(ll);if(trail.length>8)trail.shift()}
   if(nav&&acc<40&&nav.stat.path){const P=nav.stat.path;if(!P.length||hav(P[P.length-1],ll)>6){P.push(ll);passDraw(nav.stat)}}
   if(nav&&acc<40){const st=nav.stat;if(st.prev){const d=hav(st.prev,ll);if(d>3&&d<2000)st.driven+=d}st.prev=ll;if(kmh<250)st.max=Math.max(st.max,kmh)}
@@ -493,7 +496,7 @@ function onPos(p,fromSim){if(sim&&!fromSim)return;
   last={ll,t};
 }
 if('geolocation' in navigator){navigator.geolocation.watchPosition(onPos,e=>{
-  $('gps').textContent='нет';toast(e.code===1?'Нет доступа к местоположению. Разрешите его в настройках Chrome.':'GPS пока не ловит',3500)},
+  if(rec&&rec.raw)rawEv('gpsErr',e.code);$('gps').textContent='нет';toast(e.code===1?'Нет доступа к местоположению. Разрешите его в настройках Chrome.':'GPS пока не ловит',3500)},
   {enableHighAccuracy:true,maximumAge:2000,timeout:30000})}
 
 /* ---------- Режим езды: карта по ходу движения, взгляд вперёд, авто-приближение ---------- */
@@ -556,11 +559,11 @@ function onOrient(e){let a=e.webkitCompassHeading!=null?e.webkitCompassHeading:(
   if(S.mode==='foot'&&lastKmh<2.5){heading=a;if(driving&&headUp&&follow)rotateTo(-a);else setArrow()}}
 let orientOn=false;function orient(on){if(on===orientOn)return;orientOn=on;const ev='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
   if(on)addEventListener(ev,onOrient);else{removeEventListener(ev,onOrient);compassHead=null}}
-function enterDrive(){if(driving)return;driving=true;clearTimeout(backT);liveZ.z=liveZ.q=liveZ.tm=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
+function enterDrive(){if(driving)return;driving=true;rawEv('driveOn',S.mode);clearTimeout(backT);liveZ.z=liveZ.q=liveZ.tm=null;liveZ.n=0;startRec();document.body.classList.add('driving');closeSheets();sugBox.hidden=true;
   $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
   keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
   if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
-function exitDrive(){if(!driving)return;driving=false;if(rec&&!nav)stopRec(rec.name);document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);
+function exitDrive(){if(!driving)return;driving=false;if(rec&&!nav&&!rec.manual)stopRec(rec.name);document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);rawEv('driveOff');
   shownBear=0;if(canRotate)map.setBearing(0);setArrow();setCompass();curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)}
 $('driveBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…')}enterDrive()};
 $('driveExit').onclick=exitDrive;
@@ -582,17 +585,38 @@ function recPoint(ll,kmh,head){if(!rec)return;const pts=rec.pts,prev=pts[pts.len
   const d=prev?hav(prev,ll):0,minStep={car:15,bike:6,foot:4}[rec.mode];
   if(!prev||d>minStep||(t-prev[2]>=20&&d>2)){pts.push([+ll[0].toFixed(6),+ll[1].toFixed(6),t,Math.round(kmh)]);if(prev)rec.dist+=d}
   if(kmh<250)rec.max=Math.max(rec.max,kmh);
-  if(Date.now()-recSaveT>10000){recSaveT=Date.now();LS.set('recDraft',rec)}}          // на случай, если приложение закроется
-async function saveTrip(r,silent){const dur=r.pts.length?r.pts[r.pts.length-1][2]:0,m=MIN_TRIP[r.mode]||MIN_TRIP.car;
+  if(Date.now()-recSaveT>(rec.raw?30000:10000)){recSaveT=Date.now();try{LS.set('recDraft',rec)}catch{}}}          // на случай, если приложение закроется
+async function saveTrip(r,silent,keepShort){const dur=r.raw&&r.fx&&r.fx.length?Math.round(r.fx[r.fx.length-1][0]/1000):r.pts.length?r.pts[r.pts.length-1][2]:0,m=MIN_TRIP[r.mode]||MIN_TRIP.car;
   LS.set('recDraft',null);
-  if(r.pts.length<3||r.dist<m.m||dur<m.s){if(!silent)toast('Поездка слишком короткая, не сохранена');return null}
+  if(r.raw&&!r.pts.length&&r.fx&&r.fx.length)r.pts=r.fx.filter(f=>f[3]==null||f[3]<60).map(f=>[f[1],f[2],Math.round(f[0]/1000),Math.round((f[4]||0)*3.6)]);
+  if(r.raw?(!r.fx||!r.fx.length||r.pts.length<2):(r.pts.length<3||r.dist<m.m||dur<m.s)){if(!silent)toast('Поездка слишком короткая, не сохранена');return null}
   const d=new Date(r.start),kind={car:'Поездка',foot:'Прогулка',bike:'Велопоездка'}[r.mode];
   const trip={id:r.start,name:r.name||kind+' '+d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+', '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),
-    dest:r.name||'',mode:r.mode,dur,dist:r.dist,max:r.max,pts:r.pts,routes:r.routes||null,navEnd:r.navEnd??null};
+    dest:r.name||'',mode:r.mode,dur,dist:r.dist,max:r.max,pts:r.pts,routes:r.routes||null,navEnd:r.navEnd??null,raw:r.raw?{fx:r.fx,ev:r.ev,st:r.st,ver:r.ver,ua:r.ua,start:r.start}:null};
   try{await db.put(trip);if(!silent)toast('Поездка сохранена');return trip}catch{return null}}
-async function stopRec(name){if(!rec)return null;const r=rec;rec=null;if(name)r.name=name;return saveTrip(r)}
+async function stopRec(name){if(!rec)return null;if(rec.manual){if(name&&!rec.name)rec.name=name;return null}   // ручную запись останавливает только кнопка ⏺
+  const r=rec;rec=null;if(name)r.name=name;return saveTrip(r)}
+/* ---------- Подробная запись (для разработки): каждая точка GPS как есть + состояние приложения ---------- */
+function rawFix(p){const c=p.coords,r=rec,t=Date.now()-r.start,n=v=>v==null||isNaN(v)?null:+(+v).toFixed(2);
+  r.fx.push([t,+c.latitude.toFixed(7),+c.longitude.toFixed(7),n(c.accuracy),n(c.speed),n(c.heading),n(c.altitude),n(c.altitudeAccuracy),p.timestamp?p.timestamp-r.start:null])}
+function rawEv(type,data){if(rec&&rec.raw)rec.ev.push([Date.now()-rec.start,type,data==null?null:data])}
+let rawT=0,recBtnT=0;
+function rawState(){if(!rec||!rec.raw)return;const z=map.getZoom(),b=canRotate&&map.getBearing?map.getBearing():0;
+  rec.st.push([Date.now()-rec.start,+(+z).toFixed(2),Math.round(b||0),follow?1:0,driving?1:0,nav?1:0,sim?1:0,S.mode,Math.round(lastKmh*10)/10,document.visibilityState==='visible'?1:0]);recUI()}
+function recStartManual(){if(sim){toast('Во время имитации запись не ведётся');return}
+  if(!rec)rec={start:Date.now(),pts:[],dist:0,max:0,mode:S.mode,name:''};
+  Object.assign(rec,{manual:true,raw:true,fx:rec.fx||[],ev:rec.ev||[],st:rec.st||[],ver:VERSION,ua:navigator.userAgent.slice(0,160)});
+  rawEv('start',{mode:S.mode,nav:!!nav,driving,zoomAdj:S.zoomAdj});keepAwake(true);clearInterval(rawT);rawT=setInterval(rawState,2000);rawState();
+  document.body.classList.add('recording');recUI();toast('Запись началась. Держите экран включённым — так GPS пишется без пропусков',4000)}
+async function recStopManual(){if(!rec||!rec.manual)return;rawEv('stop',null);clearInterval(rawT);const r=rec;rec=null;document.body.classList.remove('recording');recUI();
+  if(!nav&&!driving)keepAwake(false);if(nav||driving)startRec();                          // поездка продолжается — дальше обычная автозапись
+  const t=await saveTrip(r,true,true);toast(t?'Запись сохранена: ☰ → Мои поездки':'Запись пустая — GPS не успел поймать точки',4000)}
+function recUI(){const b=$('devRecBtn');if(!b)return;const on=!!(rec&&rec.manual);b.classList.toggle('rec',on);
+  $('recTime').textContent=on?fmtT((Date.now()-rec.start)/1000):''}
+$('devRecBtn').onclick=()=>{if(!(rec&&rec.manual)){recStartManual();return}
+  if(Date.now()-recBtnT<3500){recBtnT=0;recStopManual()}else{recBtnT=Date.now();toast('Нажмите ⏺ ещё раз, чтобы остановить и сохранить запись',3500)}};
 /* поездка, прерванная закрытием приложения, сохраняется при следующем запуске */
-{const d=LS.get('recDraft',null);if(d&&d.pts&&d.pts.length&&Array.isArray(d.pts[0])&&d.pts[0].length>=3)saveTrip(d,true);else LS.set('recDraft',null)}
+{const d=LS.get('recDraft',null);if(d&&d.raw&&d.fx&&d.fx.length)saveTrip(d,true,true);else if(d&&d.pts&&d.pts.length&&Array.isArray(d.pts[0])&&d.pts[0].length>=3)saveTrip(d,true);else LS.set('recDraft',null)}
 
 /* ---------- Листы ---------- */
 let layerPushed=false,ignorePop=false;
@@ -613,20 +637,33 @@ addEventListener('popstate',()=>{if(ignorePop){ignorePop=false;return}layerPushe
 const shown=L.layerGroup().addTo(map);
 const MODEIC={car:'Машина',foot:'Пешком',bike:'Велосипед'};
 async function renderTracks(){const list=$('trackList');let ts=[];try{ts=(await db.all()).filter(r=>r.pts&&r.pts.length>1).sort((a,b)=>b.id-a.id)}catch{}
-  list.innerHTML='';if(!ts.length){list.innerHTML='<div class="empty">Пока пусто. Поездки записываются сами, когда вы едете с навигацией или в режиме езды ▲. Короткие не сохраняются.</div>';return}
+  list.innerHTML='';if(!ts.length){list.innerHTML='<div class="empty">Пока пусто. Поездки записываются сами, когда вы едете с навигацией или в режиме езды ▲. Короткие не сохраняются. Кнопка ⏺ на карте — подробная запись без маршрута.</div>';return}
   ts.forEach(r=>{const el=document.createElement('div');el.className='track';
     el.innerHTML=`<div class="n"></div><div class="m">${MODEIC[r.mode]||''} · ${fmtD(r.dist)} ${U().d} · ${fmtT(r.dur)} · средняя ${(r.dist/Math.max(1,r.dur)*3.6*U().k).toFixed(1)} ${U().sp}</div>
-    <div class="row"><button data-a="play" class="play">▶ Повтор</button><button data-a="share">Поделиться</button><button data-a="ren">Переименовать</button><button data-a="del" class="del">Удалить</button></div>`;
-    el.querySelector('.n').textContent=r.name;
+    <div class="row"><button data-a="play" class="play">▶ Повтор</button><button data-a="share">GPX</button>${r.raw?'<button data-a="dev">Для разработки</button>':''}<button data-a="ren">Переименовать</button><button data-a="del" class="del">Удалить</button></div>`;
+    el.querySelector('.n').textContent=(r.raw?'⏺ ':'')+r.name;
     el.onclick=async e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='play')startReplay(r);
       if(a==='share')shareTrip(r);
+      if(a==='dev')shareDev(r);
       if(a==='ren'){const n=prompt('Название',r.name);if(n){r.name=n;await db.put(r);renderTracks()}}
       if(a==='del'){if(e.target.dataset.sure){await db.del(r.id);renderTracks()}else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
     list.appendChild(el)})}
 $('tripsBtn').onclick=()=>{renderTracks();openSheet('tracks')};
 /* файл поездки GPX: время и скорость каждой точки — можно прислать Claude или открыть в Strava, OsmAnd */
+async function shareFile(text,fname,type,title){const file=new File([text],fname,{type});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname;document.body.appendChild(a);a.click();a.remove();toast('Файл сохранён в «Загрузки»: '+fname,4000)}
+/* для разработки: все точки GPS как есть, события (перестроения, начало/конец) и состояние приложения каждые 2 с */
+function shareDev(r){const R=r.raw;if(!R)return;const out={app:'Sirdit',ver:R.ver,ua:R.ua,mode:r.mode,name:r.name,start:new Date(R.start).toISOString(),
+    fixCols:['t_ms','lat','lon','acc_m','speed_ms','heading','alt_m','altAcc_m','gpsTime_ms'],fixes:R.fx,events:R.ev,
+    stateCols:['t_ms','zoom','bearing','follow','driving','nav','sim','mode','kmh','visible'],state:R.st,routes:r.routes||null};
+  shareFile(JSON.stringify(out),'sirdit-dev-'+new Date(R.start).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-'+r.mode+'.json','application/json',r.name)}
 async function shareTrip(r){const t0=r.id,esc2=x=>String(x).replace(/[<&]/g,'');
+  if(r.raw&&r.raw.fx&&r.raw.fx.length){const R=r.raw;                                    // подробная — каждая точка с высотой, курсом и точностью
+    const g=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Sirdit ${VERSION}" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${esc2(r.name)}</name><desc>mode=${r.mode} raw</desc></metadata><trk><name>${esc2(r.name)}</name><type>${r.mode}</type><trkseg>\n`+
+      R.fx.map(f=>`<trkpt lat="${f[1]}" lon="${f[2]}">${f[6]!=null?`<ele>${f[6]}</ele>`:''}<time>${new Date(R.start+f[0]).toISOString()}</time>${f[3]!=null?`<hdop>${(f[3]/5).toFixed(1)}</hdop>`:''}<extensions><speed>${f[4]??''}</speed><course>${f[5]??''}</course><acc>${f[3]??''}</acc></extensions></trkpt>`).join('\n')+`\n</trkseg></trk></gpx>`;
+    return shareFile(g,'sirdit-'+new Date(t0).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-'+r.mode+'.gpx','application/gpx+xml',r.name)}
   const gpx=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Sirdit ${VERSION}" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${esc2(r.name)}</name><desc>mode=${r.mode}</desc></metadata><trk><name>${esc2(r.name)}</name><type>${r.mode}</type><trkseg>\n`+
     r.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"><time>${new Date(t0+(p[2]||0)*1000).toISOString()}</time><extensions><speed>${((p[3]||0)/3.6).toFixed(2)}</speed></extensions></trkpt>`).join('\n')+`\n</trkseg></trk></gpx>`;
   const fname=('sirdit-'+new Date(t0).toISOString().slice(0,16).replace(/[:T]/g,'-')+'-'+r.mode+'.gpx');
@@ -1196,7 +1233,7 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
     b.disabled=true;b.textContent='Пересчитываю…';const was={d:r.dist,t:r.dur};const ok=await makeRoute(routeTo);
     if(ok&&routeData){const dd=routeData.dist-was.d,dt=routeData.dur-was.t;toast(`${S.avoid[m][k]?'Включено':'Выключено'}: ${Math.abs(dd)<50?'маршрут тот же':(dd>0?'+':'−')+fmtD(Math.abs(dd))+' '+U().d+', '+(dt>0?'+':'−')+fmtMin(Math.abs(dt))}`,3500)}})}
 $('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
-function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;
+function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;rawEv(reroute?'reroute':'navStart',{dist:Math.round(routeData.dist),src:routeData.src});
   const st=reroute&&nav?nav.stat:{t0:Date.now(),planDur:routeData.dur,planDist:routeData.dist,driven:0,max:0,reroutes:0,prev:null,mode:S.mode,name:routeName};
   if(reroute)st.reroutes++;else if(rec)rec.name=routeName||'';
   const prevNav=reroute&&nav?{E:nav.E,off0:nav.off0,along:nav.along,es:nav.es}:null;if(!reroute){st.path=last?[last.ll]:[];passDraw(st)}
@@ -1215,7 +1252,7 @@ function passDraw(st){const P=st.path||[];if(P.length<2){if(passLine){map.remove
 function endNav(){if(passLine){map.removeLayer(passLine);passLine=null}if(rec&&nav)rec.navEnd=Math.round((Date.now()-rec.start)/1000);nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>finishNav(false);
-function finishNav(arrived){if(!nav)return;if(sim)sim.finishing=true;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
+function finishNav(arrived){if(!nav)return;rawEv('navEnd',arrived?'arrived':'stopped');if(sim)sim.finishing=true;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
   lastTrip={dest,name:st.name,mode:st.mode};if(routeLine){map.removeLayer(routeLine);routeLine=null}$('routePanel').hidden=true;
   const dur=(now-st.t0)/1000,avg=dur>5?st.driven/dur*3.6:0,k=U().k,diff=dur-st.planDur;
   $('sumTitle').textContent=arrived?'Вы прибыли':'Поездка завершена';
