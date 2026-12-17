@@ -325,7 +325,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.28 бета';
+const VERSION='0.29 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -712,13 +712,14 @@ async function photon(q,n,extra='',km=null){const ll=here();const bb=km?'&bbox='
   let js;try{js=await getJSON(base+'&location_bias_scale=0.1&zoom=14',{},12000)}catch{js=await getJSON(base,{},12000)}   // если сервер не знает доп. параметров — без них
   return js.features.map(fromPhoton).filter(p=>!p.junk&&(!km||hav(ll,p.ll)<=km*1500))}
 /* «356», «356 ren», «3568 Baxter» → адреса рядом, у которых номер дома начинается с этих цифр */
-async function addrPrefix(q){const m=q.match(/^(\d{1,6})[a-z]?\s*(.*)$/i);if(!m)return[];const num=m[1],st=m[2].trim();
-  const [lat,lon]=here(),R=st?15000:6000;
-  const stRe=st?`["addr:street"~"(^|[ ])${st.replace(/[^\p{L}\d ]/gu,'').replace(/\s+/g,'.*')}",i]`:'';
-  const js=await overpass(`[out:json][timeout:15];nwr["addr:housenumber"~"^${num}"]${stRe}(around:${R},${lat},${lon});out center 60;`);
-  if(!js)return[];
-  return js.elements.map(e=>{const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll||!t['addr:street'])return null;
-    return{ll,name:t['addr:housenumber']+' '+t['addr:street'],kind:t.name?(t.name):'Адрес',addr:[t['addr:city'],t['addr:state']].filter(Boolean).join(', '),tags:t,osm:{type:e.type,id:e.id}}}).filter(Boolean)}
+const addrCache=new Map();
+async function addrPrefix(q){const m=q.match(/^(\d{1,6})[a-z]?\s*(.*)$/i);if(!m||m[1].length<2)return[];const num=m[1],st=normTok(m[2]);
+  const me=here(),key=num.slice(0,3);let c=addrCache.get(key);
+  if(!c||hav(c.at,me)>3000){const js=await overpass(`[out:json][timeout:15];nwr["addr:housenumber"~"^${key}"](around:8000,${me[0]},${me[1]});out center 200;`);
+    if(!js)return[];c={at:me,items:js.elements.map(e=>{const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll||!t['addr:street'])return null;
+      return{ll,name:t['addr:housenumber']+' '+t['addr:street'],kind:t.name||'Адрес',addr:[t['addr:city'],t['addr:state']].filter(Boolean).join(', '),tags:t,osm:{type:e.type,id:e.id},hn:t['addr:housenumber'],stt:normTok(t['addr:street'])}}).filter(Boolean)};
+    addrCache.set(key,c)}
+  return c.items.filter(p=>p.hn.startsWith(num)&&st.every((t,i)=>p.stt.some(w=>i===st.length-1?w.startsWith(t):w===t||w.startsWith(t))))}
 /* полный адрес по Enter — база адресов США (TIGER) через Nominatim: там есть номера, которых нет на карте */
 async function nominatimAddr(q){const ll=here(),bb=bboxAround(ll,60);
   const js=await getJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&viewbox=${bb[0]},${bb[3]},${bb[2]},${bb[1]}&bounded=1&q=${encodeURIComponent(q)}`,{},12000);
@@ -789,17 +790,26 @@ function showCats(){sugBox.innerHTML='<div class="chips"></div>';
 function rowHTML(p,i){const t=p.tags||{};return `<span class="rn"><b>${esc(p.name)}</b><em>${p.d!=null?fmtDist(p.d):''}</em></span>
   <small>${esc([p.kind,cuisineRu(t.cuisine),p.addr].filter(Boolean).join(' · '))}</small>${t.opening_hours&&ohStatus(t.opening_hours)?'<small>'+openBadge(t.opening_hours)+'</small>':''}`}
 $('q').addEventListener('focus',()=>{preloadStreets();if(!$('q').value.trim())showCats()});
-$('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);if(!q){showCats();return}if(q.length<2)return;
-  sugT=setTimeout(async()=>{const my=++sugN;const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
-    let places=[];if(navigator.onLine){try{places=await smartSearch(q,8,false)}catch{}}if(my!==sugN||$('q').value.trim()!==q)return;
-    const me=here();places.forEach(p=>p.d=hav(me,p.ll));
-    sugBox.innerHTML='';const list=document.createElement('div');list.className='rlist';
-    cats.forEach(c=>{const b=document.createElement('button');b.innerHTML=`<span class="rn"><b>${esc(c.t)}</b><em>рядом</em></span><small>Искать все места этого типа</small>`;
-      b.onclick=()=>{$('q').value=c.t;catSearch(c)};list.appendChild(b)});
-    places.forEach(p=>{const b=document.createElement('button');b.innerHTML=rowHTML(p);b.onclick=()=>{sugBox.hidden=true;$('q').blur();openPlace(p,false)};list.appendChild(b)});
-    if(!cats.length&&!places.length){
-      sugBox.innerHTML=`<div class="sughint">${/^\d/.test(q)?'Рядом нет адресов с таким номером дома на карте OpenStreetMap. Допишите улицу (например «'+esc(q.split(' ')[0])+' Main St») и нажмите 🔍 — тогда поиск пойдёт по базе адресов США.':navigator.onLine?'Ничего не нашлось рядом. Нажмите 🔍 на клавиатуре, чтобы искать шире.':'Нет интернета — поиск не работает.'}</div>`;sugBox.hidden=false;return}
-    sugBox.appendChild(list);sugBox.hidden=false},350)});
+function renderSug(q,cats,places,done){sugBox.innerHTML='';const list=document.createElement('div');list.className='rlist';
+  cats.forEach(c=>{const b=document.createElement('button');b.innerHTML=`<span class="rn"><b>${esc(c.t)}</b><em>рядом</em></span><small>Искать все места этого типа</small>`;
+    b.onclick=()=>{$('q').value=c.t;catSearch(c)};list.appendChild(b)});
+  places.forEach(p=>{const b=document.createElement('button');b.innerHTML=rowHTML(p);b.onclick=()=>{sugBox.hidden=true;$('q').blur();openPlace(p,false)};list.appendChild(b)});
+  if(list.children.length)sugBox.appendChild(list);
+  if(!done)sugBox.insertAdjacentHTML('beforeend','<div class="sughint">Ищу…</div>');
+  else if(!list.children.length)sugBox.innerHTML=`<div class="sughint">${/^\d/.test(q)?'Рядом нет адресов с таким номером дома на карте. Допишите начало улицы, например «'+esc(q.split(' ')[0])+' main».':navigator.onLine?'Ничего не нашлось рядом. Нажмите 🔍 на клавиатуре, чтобы искать шире.':'Нет интернета — работают только подсказки улиц.'}</div>`;
+  sugBox.hidden=false}
+$('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);const my=++sugN;if(!q){showCats();return}
+  const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
+  renderSug(q,cats,[],false);if(q.length<2){renderSug(q,cats,[],true);return}                  // старые кнопки убираются сразу
+  sugT=setTimeout(async()=>{if(my!==sugN)return;const got={st:[],ph:[],ad:[]};let left=0;
+    const draw=done=>{if(my!==sugN)return;const all=mergeNear([got.ad,got.st,got.ph]);
+      const out=all.filter(p=>!p.geo||!all.some(o=>!o.geo&&o.name.toLowerCase()===p.name.toLowerCase()));
+      if(/^\d/.test(q))out.sort((a,b)=>(a.geo?1:0)-(b.geo?1:0)||a.d-b.d);renderSug(q,cats,out.slice(0,8),done)};
+    const run=(k,pr)=>{left++;pr.then(r=>{got[k]=r||[]},()=>{}).finally(()=>{left--;draw(left===0)})};
+    const digits=/^\d/.test(q);
+    if(digits)run('st',streetCandidates(q));                                   // улицы — из памяти телефона, сразу
+    if(navigator.onLine){run('ph',photon(expandAbbr(q),8,'',60));if(digits)run('ad',addrPrefix(q))}
+    if(!left)draw(true)},300)});
 map.on('click',()=>{sugBox.hidden=true});
 
 /* Список результатов внизу, точки на карте */
@@ -849,7 +859,7 @@ async function catSearch(c){$('q').blur();sugBox.hidden=true;if(!navigator.onLin
     if(items.length){$('toast').hidden=true;showResults(c.t,items);return}}catch{}
   try{const items=(await photon(c.n[0],20,c.p.map(t=>'&osm_tag='+encodeURIComponent(t)).join(''))).filter(p=>hav([lat,lon],p.ll)<40000);
     $('toast').hidden=true;showResults(c.t,items,'Рядом ничего не нашлось. Попробуйте ещё раз через минуту.')}catch{toast('Сервисы поиска не отвечают. Попробуйте через минуту.')}}
-$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;clearTimeout(sugT);sugN++;
+$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;clearTimeout(sugT);sugN++;sugBox.hidden=true;
   const cat=CATS.find(c=>c.w.test(q)||c.t.toLowerCase()===q.toLowerCase());if(cat)return catSearch(cat);
   $('q').blur();if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
   toast('Ищу…',15000);try{const r=await smartSearch(q,20,true);$('toast').hidden=true;showResults(q,r,'Ничего не нашлось')}catch{toast('Поиск сейчас недоступен')}};
