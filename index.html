@@ -158,6 +158,13 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .replaying #modes,.replaying #routePanel,.replaying #navEnd,.replaying #driveTop,.replaying .locate{display:none!important}
 .replaying.rpcam .dash{display:flex}.replaying.rpnav #navRow{display:flex}.replaying.rpnav #navTop{display:flex}
 .replaying.rpnav #navVoice{visibility:hidden}
+#routeWarn{display:flex;flex-direction:column;gap:4px}#routeWarn:empty{display:none}
+.warn{color:#b86200;font-size:14px;font-weight:500}:root[data-theme="dark"] .warn{color:#ffb347}
+.info{color:var(--muted);font-size:13px}
+.elev{width:100%;height:34px;display:block}
+.chips2{display:flex;gap:8px;flex-wrap:wrap;padding-top:2px}
+.chip2{border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;background:var(--panel)}
+.chip2.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -249,6 +256,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   <div id="routePanel" hidden>
     <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeInfo"></small><small id="routeVia"></small></div>
       <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="routeWarn"></div>
     <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
     <div id="stepsList" hidden></div>
   </div>
@@ -327,7 +335,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.30 бета';
+const VERSION='0.31 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -346,8 +354,9 @@ const kv={_p:null,open(){return this._p||(this._p=new Promise((ok,no)=>{const r=
 const db={all:()=>kv.all('tracks'),put:v=>kv.put('tracks',v),del:k=>kv.del('tracks',k)};
 
 /* ---------- Настройки ---------- */
-const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15,pace:14,zoomAdj:0},LS.get('settings',{}));
+const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15,pace:14,zoomAdj:0,avoid:{car:{},bike:{},foot:{}}},LS.get('settings',{}));
 if(![13,17,21].includes(S.pace))S.pace=13;
+if(!S.avoid||typeof S.avoid!=='object')S.avoid={};['car','bike','foot'].forEach(k=>S.avoid[k]=S.avoid[k]||{});
 const save=()=>LS.set('settings',S);
 
 /* ---------- Карта ---------- */
@@ -911,12 +920,16 @@ const VT={1:['depart',''],2:['depart','right'],3:['depart','left'],4:['arrive','
   25:['merge',''],26:['roundabout',''],27:['exit roundabout',''],37:['merge','right'],38:['merge','left']};
 async function routeValhalla(from,to,head){
   const costing={car:'auto',foot:'pedestrian',bike:'bicycle'}[S.mode];
-  const co={bicycle:{bicycle_type:'Hybrid',cycling_speed:S.pace,use_roads:0.15,use_hills:S.pace<16?0.2:0.4,avoid_bad_surfaces:0.3},pedestrian:{walking_speed:4.8},auto:{}};
+  const av=S.avoid[S.mode]||{},noHwy=!!av.hwy,flat=!!av.hills;
+  const co={bicycle:{bicycle_type:'Hybrid',cycling_speed:S.pace,use_roads:noHwy?0:0.15,use_hills:flat?0:(S.pace<16?0.2:0.4),avoid_bad_surfaces:0.3},
+    pedestrian:{walking_speed:4.8,use_hills:flat?0:0.5},auto:noHwy?{use_highways:0,use_tolls:0.2}:{}};
   const start={lat:from[0],lon:from[1]};if(head!=null){start.heading=Math.round(head);start.heading_tolerance=S.mode==='car'?45:60}
-  const q={locations:[start,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions'};
+  const q={locations:[start,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions',elevation_interval:30};
   const js=await getJSON('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)),{},25000);
-  const leg=js.trip.legs[0],coords=decode6(leg.shape);
-  return{coords,dist:js.trip.summary.length*1000,dur:js.trip.summary.time,src:'Valhalla',
+  const leg=js.trip.legs[0],coords=decode6(leg.shape),sm=js.trip.summary;
+  const hwyM=leg.maneuvers.reduce((a,m)=>a+(m.highway?m.length*1000:0),0);
+  return{coords,dist:sm.length*1000,dur:sm.time,src:'Valhalla',elev:Array.isArray(leg.elevation)?leg.elevation:null,elevStep:30,
+    hwyM,hasHwy:!!sm.has_highway||hwyM>0,hasToll:!!sm.has_toll,
     steps:leg.maneuvers.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,
       name:(m.street_names||[])[0]||'',text:(m.instruction||'').replace(/\.$/,''),verbal:(m.verbal_pre_transition_instruction||m.instruction||'').replace(/\.$/,'')}})}}
 async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
@@ -976,7 +989,33 @@ function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
   const by={};r.all.forEach(s=>{if(s.name)by[s.name]=(by[s.name]||0)+s.len});const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);
   $('routeVia').textContent=(top.length?'через '+top.join(' и '):'')+(S.mode==='bike'?(top.length?' · ':'')+'по велодорожкам, где можно':'');
   $('stepsList').innerHTML=r.all.filter(s=>s.type==='depart'||worth(s)||s.type==='arrive').map(s=>`<div class="step">${arrowSVG(s)}<span>${esc(stepText(s))}</span><em>${s.type==='arrive'?'':fmtDist(s.len)}</em></div>`).join('');
-  $('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги';$('routePanel').hidden=false}
+  $('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги';routeWarnings();$('routePanel').hidden=false}
+/* предупреждения: шоссе, платные дороги, подъёмы — и переключатели «Без шоссе», «Меньше подъёмов» */
+function elevStats(r){const e=r.elev;if(!e||e.length<3)return null;const st=r.elevStep||30;let up=0,down=0,maxG=0,maxAt=0;
+  const sm=e.map((v,i)=>(e[Math.max(0,i-1)]+v+e[Math.min(e.length-1,i+1)])/3);            // сгладить шум высот
+  for(let i=1;i<sm.length;i++){const d=sm[i]-sm[i-1];if(d>0)up+=d;else down-=d}
+  for(let i=3;i<sm.length;i++){const g=(sm[i]-sm[i-3])/(3*st)*100;if(g>maxG){maxG=g;maxAt=(i-1.5)*st}}   // крутизна на отрезке ~90 м
+  return{up,down,maxG,maxAt,min:Math.min(...e),max:Math.max(...e),sm}}
+function profileSVG(es){const w=300,h=34,n=es.sm.length,lo=es.min,hi=Math.max(es.max,lo+20);
+  const pts=es.sm.map((v,i)=>`${(i/(n-1)*w).toFixed(1)},${(h-2-(v-lo)/(hi-lo)*(h-6)).toFixed(1)}`).join(' ');
+  return `<svg class="elev" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="0,${h} ${pts} ${w},${h}" fill="var(--soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`}
+function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
+  if(r.hasHwy&&m!=='car')w.push(`<div class="warn">⚠ ${r.hwyM>50?fmtD(r.hwyM)+' '+U().d+' по шоссе':'Часть пути по шоссе'} — быстрое движение, держитесь обочины</div>`);
+  if(r.hasHwy&&m==='car'&&r.hwyM>50)w.push(`<div class="info">${fmtD(r.hwyM)} ${U().d} по шоссе</div>`);
+  if(r.hasToll)w.push('<div class="warn">⚠ Есть платный участок</div>');
+  const es=elevStats(r);let steep=false;
+  if(es){const lim={foot:{up:60,g:8},bike:{up:80,g:6},car:{up:400,g:12}}[m];steep=es.up>=lim.up||es.maxG>=lim.g;
+    const ft=S.units==='mi',hU=v=>ft?Math.round(v*3.281)+' фт':Math.round(v)+' м';
+    if(steep)w.push(`<div class="warn">↗ Подъём ${hU(es.up)} · круто до ${Math.round(es.maxG)}% через ${fmtDist(es.maxAt)}</div>`);
+    else if(m!=='car'&&es.up>=15)w.push(`<div class="info">↗ Подъём ${hU(es.up)}, спуск ${hU(es.down)} — без крутых участков</div>`);
+    if(m!=='car'&&es.up>=15)w.push(profileSVG(es))}
+  const chips=[];
+  if(r.hasHwy||av.hwy)chips.push(`<button class="chip2 ${av.hwy?'on':''}" data-k="hwy">${av.hwy?'✓ ':''}Без шоссе</button>`);
+  if(m!=='car'&&(steep||av.hills))chips.push(`<button class="chip2 ${av.hills?'on':''}" data-k="hills">${av.hills?'✓ ':''}Меньше подъёмов</button>`);
+  $('routeWarn').innerHTML=w.join('')+(chips.length?`<div class="chips2">${chips.join('')}</div>`:'');
+  $('routeWarn').querySelectorAll('.chip2').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;S.avoid[m]={...av,[k]:!av[k]};save();
+    b.disabled=true;b.textContent='Пересчитываю…';const was={d:r.dist,t:r.dur};const ok=await makeRoute(routeTo);
+    if(ok&&routeData){const dd=routeData.dist-was.d,dt=routeData.dur-was.t;toast(`${S.avoid[m][k]?'Включено':'Выключено'}: ${Math.abs(dd)<50?'маршрут тот же':(dd>0?'+':'−')+fmtD(Math.abs(dd))+' '+U().d+', '+(dt>0?'+':'−')+fmtMin(Math.abs(dt))}`,3500)}})}
 $('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
 function startNav(reroute){const c=routeData.coords,cum=routeData.cum,steps=routeData.nsteps;
   const st=reroute&&nav?nav.stat:{t0:Date.now(),planDur:routeData.dur,planDist:routeData.dist,driven:0,max:0,reroutes:0,prev:null,mode:S.mode,name:routeName};
