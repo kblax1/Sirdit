@@ -170,6 +170,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .simulating #simBar{display:flex}
 #simBar{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .simulating.simhid #simBar{display:none}
+.simroute .simdir,.simroute #simPilot{display:none}
 #simFab{position:absolute;z-index:515;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(var(--bh,150px) + 10px);width:52px;height:52px;border-radius:50%;font-size:22px;display:none}
 .simulating.simhid #simFab{display:grid}.simulating .locate,.simulating #navEnd{display:none!important}
 .simtop{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -362,7 +363,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.34 бета';
+const VERSION='0.35 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -724,9 +725,9 @@ async function getJSON(url,opt,ms=25000){const ac=new AbortController(),t=setTim
   try{const r=await fetch(url,{...opt,signal:ac.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 const OP_EPS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 let opBusy=0,opPrio=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function overpassRaw(q,ms){for(let round=0;round<2;round++){for(const ep of OP_EPS){
+async function overpassRaw(q,ms,rounds=2){for(let round=0;round<rounds;round++){for(const ep of OP_EPS){
     try{return await getJSON(ep,{method:'POST',body:new URLSearchParams({data:q})},ms)}catch{}}
-  if(round===0)await sleep(2500)}return null}
+  if(round<rounds-1)await sleep(2500)}return null}
 /* фон (тропы, дорожки) — по одному и только когда пользователь ничего не ищет */
 async function overpassBg(q){while(opPrio||opBusy)await sleep(400);opBusy++;try{return await overpassRaw(q,45000)}finally{opBusy--}}
 /* поиск пользователя — сразу, фоновые запросы ждут */
@@ -1130,6 +1131,13 @@ async function loadTile(x,y,prio){const k=x+'/'+y;if(G.tiles.has(k))return true;
   const pr=(async()=>{const q=`[out:json][timeout:30];way["highway"~"^(${SIM_HW[G.mode]})$"](${bb});out body geom qt;`;
     const js=await (prio?overpass(q):overpassBg(q));if(!js)return false;js.elements.forEach(addWay);G.tiles.add(k);return true})();
   G.loading.set(k,pr);const ok=await pr;G.loading.delete(k);return ok}
+G.areas=[];
+async function loadArea(ll,R,quick){if(G.areas.some(a=>hav(a.ll,ll)<a.R-250))return true;const a={ll,R,ok:false};G.areas.push(a);
+  const q=`[out:json][timeout:20];way["highway"~"^(${SIM_HW[G.mode]})$"](around:${R},${ll[0].toFixed(5)},${ll[1].toFixed(5)});out body geom qt;`;
+  const js=quick?await overpassRaw(q,15000,1):await overpassBg(q);
+  if(!js){G.areas.splice(G.areas.indexOf(a),1);return false}js.elements.forEach(addWay);a.ok=true;return true}
+/* дороги впереди по ходу — догружаются заранее */
+function simPrefetch(p){if(!sim||sim.routeOnly)return;const ahead=dest(p,heading,450);if(!G.areas.some(a=>hav(a.ll,ahead)<a.R-300))loadArea(ahead,800,false)}
 function ensureTiles(ll,prio){const [x,y]=tileXY(ll);const c=loadTile(x,y,prio);
   for(const dx of[-1,0,1])for(const dy of[-1,0,1])if(dx||dy)loadTile(x+dx,y+dy,false);return c}
 /* куда ведёт ребро дальше (~30 м по продолжению) — для угла поворота */
@@ -1160,16 +1168,22 @@ function snapTo(ll,dir){let best=null;const k=Math.cos(ll[0]*Math.PI/180);
       let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111000;
       const score=d+(dir!=null?Math.abs(angDiff(brg(a.ll,e.to.ll),dir))*0.4:0);if(!best||score<best.score)best={score,d,e,s:t*e.len}}}
   return best&&best.d<250?best:null}
+function buildRouteGraph(c){G.nodes.clear();G.areas=[{ll:c[0],R:1e9,ok:true}];
+  const hw=G.mode==='car'?'residential':G.mode==='bike'?'cycleway':'footway';
+  addWay({id:-1,nodes:c.map((_,i)=>-(i+2)),geometry:c.map(p=>({lat:p[0],lon:p[1]})),tags:{highway:hw,oneway:G.mode==='car'?'yes':'no'}})}
 async function startSim(){if(!routeData){toast('Сначала постройте маршрут');return}if(!navigator.onLine){toast('Для загрузки дорог нужен интернет');return}
-  if(sim)stopSim();if(G.mode!==S.mode){G.nodes.clear();G.tiles.clear();G.mode=S.mode}
+  if(sim)stopSim();if(G.mode!==S.mode||G.areas.some(a=>a.R>=1e9)){G.nodes.clear();G.tiles.clear();G.areas=[];G.mode=S.mode}
   const c=routeData.coords,st=c[0];let k=1;while(k<c.length-1&&hav(st,c[k])<40)k++;const dir=brg(st,c[k]);   // направление первых ~40 м маршрута
-  toast('Загружаю дороги вокруг…',20000);const ok=await ensureTiles(st,true);
-  const sn=ok&&snapTo(st,dir);if(!sn){toast('Не удалось загрузить дороги. Попробуйте ещё раз.');return}$('toast').hidden=true;
+  toast('Загружаю дороги вокруг…',50000);let routeOnly=false;
+  let sn=(await loadArea(st,S.mode==='car'?700:450,true))&&snapTo(st,dir);
+  if(!sn){routeOnly=true;buildRouteGraph(c);sn=snapTo(st,dir)}             // сервер дорог не ответил — едем точно по маршруту
+  if(!sn){toast('Не получилось начать имитацию');return}
+  toast(routeOnly?'Сервер дорог не ответил — еду точно по маршруту, без выбора поворотов':'Поехали!',routeOnly?4500:1200);
   for(const ce of cellsAround(st,3))loadSig(ce);
-  sim={edge:sn.e,s:sn.s,v:0,mult:1,auto:LS.get('simAuto',true),pilot:LS.get('simPilot',false),choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
+  sim={routeOnly,edge:sn.e,s:sn.s,v:0,mult:1,auto:LS.get('simAuto',true),pilot:LS.get('simPilot',false),choice:null,alt:'right',gas:false,brake:false,lastGps:0,waitUntil:0,passed:new Set(),tick:0};
   const p=simPos();last={ll:p,t:Date.now()};heading=brg(sn.e.from.ll,sn.e.to.ll);
   document.body.classList.add('simulating');simHidden(LS.get('simHidden',false));simUI();startNav(false);sim.timer=setInterval(simTick,100)}
-function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating');if(nav&&!s.finishing)endNav();
+function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating','simroute');if(nav&&!s.finishing)endNav();
   lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
 function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode],e0=sim.edge,lim=simLimit(e0.hw);
   const ah=simAhead();let target=sim.auto?lim:null;
@@ -1185,8 +1199,8 @@ function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.
     sim.v=Math.max(0,Math.min(sim.v,lim*1.3));
     let rem=sim.v*dt,guard=0;
     while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
-      rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;if(pk.kind!=='cont')ensureTiles(B.ll,false)}}
-  const p=simPos(),kmh=sim.v*3.6;heading=brg(sim.edge.from.ll,sim.edge.to.ll);moving=kmh>1||driving;lastKmh=kmh;
+      rem-=left;const B=sim.edge.to,pk=choose(B,sim.edge,true);if(!pk){sim.v=0;break}sim.edge=pk.e;sim.s=0;}}
+  const p=simPos(),kmh=sim.v*3.6;heading=brg(sim.edge.from.ll,sim.edge.to.ll);if(sim.tick%10===0)simPrefetch(p);moving=kmh>1||driving;lastKmh=kmh;
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(p);setArrow();if(driving&&headUp)rotateTo(-heading);if(follow)placeMap(p,kmh,false);
   const v=kmh*U().k;$('spd').textContent=v<1?'0':v.toFixed(v<10?1:0);
   if(now-sim.lastGps>=1000){sim.lastGps=now;onPos({coords:{latitude:p[0],longitude:p[1],accuracy:5,speed:sim.v,heading},timestamp:now},true)}
@@ -1197,7 +1211,7 @@ function simInfo(ah){const nm=ah.node&&ah.p;let t='Прямая дорога';
   if(sim.waitUntil)t='Стою у знака / светофора…';$('simInfo').textContent=t;
   const o=(ah.p&&ah.p.opts)||[];$('simL').disabled=!o.some(x=>x.ang<-25);$('simR').disabled=!o.some(x=>x.ang>25);$('simS').disabled=!o.some(x=>Math.abs(x.ang)<35);
   ['L','S','R'].forEach(k=>$('sim'+k).classList.toggle('on',sim.choice===k))}
-function simUI(){$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
+function simUI(){document.body.classList.toggle('simroute',!!sim.routeOnly);$('simAuto').classList.toggle('on',sim.auto);$('simPilot').classList.toggle('on',sim.pilot);$('simMult').textContent=sim.mult+'×'}
 ['L','S','R'].forEach(k=>$('sim'+k).onclick=()=>{if(!sim)return;sim.choice=sim.choice===k?null:k;simInfo(simAhead())});
 const hold=(id,key)=>{const b=$(id),on=v=>e=>{if(sim){sim[key]=v;if(v)e.preventDefault()}};
   b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,on(false)))};
