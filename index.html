@@ -375,7 +375,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.39 бета';
+const VERSION='0.40 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -989,6 +989,16 @@ async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de
 let routeName='',lastTrip=null,routeTo=null,routeLine=null,routeData=null,nav=null,voiceOn=LS.get('voice',true);
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function fmtMin(s){const m=Math.max(1,Math.round(s/60));return m>59?Math.floor(m/60)+' ч '+m%60+' мин':m+' мин'}
+let routeNoAuto=false;
+/* «Парки и тропы»: найти парк между началом и концом (крюк ≤ 45%) и тропу в его середине */
+async function greenVia(from,to){const d=hav(from,to);if(d<150||d>6000)return null;
+  const mid=[(from[0]+to[0])/2,(from[1]+to[1])/2],R=Math.round(d*0.75+300);
+  const js=await overpass(`[out:json][timeout:15];(way["leisure"~"^(park|nature_reserve|garden|recreation_ground)$"](around:${R},${mid[0]},${mid[1]});relation["leisure"~"^(park|nature_reserve)$"](around:${R},${mid[0]},${mid[1]}););out center tags;`);
+  if(!js)return null;const parks=js.elements.filter(e=>e.center).map(e=>{const c=[e.center.lat,e.center.lon];return{c,name:(e.tags||{}).name||'парк',det:(hav(from,c)+hav(c,to))/d}}).filter(p=>p.det<=1.45).sort((a,b)=>a.det-b.det);
+  for(const pk of parks.slice(0,2)){const pj=await overpass(`[out:json][timeout:15];way["highway"~"^(path|footway|track|pedestrian|cycleway)$"](around:250,${pk.c[0]},${pk.c[1]});out geom;`);
+    if(!pj)continue;let best=null,bd=1e9;pj.elements.forEach(w=>(w.geometry||[]).forEach(g=>{const ll=[g.lat,g.lon],dd=hav(ll,pk.c);if(dd<bd){bd=dd;best=ll}}));
+    if(best)return{ll:best,name:pk.name,auto:true}}
+  return null}
 let routeFrom=null,fromMarker=null,routeVias=[];const viaLayer=L.layerGroup().addTo(map);
 function drawVias(){viaLayer.clearLayers();routeVias.forEach((v,i)=>L.marker(v.ll,{icon:L.divIcon({className:'',html:`<div class="viapin">${i+1}</div>`,iconSize:[22,22],iconAnchor:[11,11]}),zIndexOffset:850}).addTo(viaLayer))}
 function addVia(v){if(routeVias.length>=3){toast('Можно не больше 3 промежуточных точек');return}routeVias.push(v);drawVias();closeAll();clearSearch();
@@ -1004,6 +1014,8 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
   if(!navigator.onLine){toast('Маршрут строится только с интернетом');return false}
   if(!custom&&!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
   const head=!custom&&S.mode!=='foot'&&(opt.keepNav||moving||driving)?curHeading():null;   // пешком развернуться можно, на машине — нет
+  if(!opt.keepNav&&S.mode!=='car'&&(S.avoid[S.mode]||{}).green&&!routeNoAuto&&!routeVias.some(v=>!v.auto)){
+    routeVias=routeVias.filter(v=>!v.auto);try{const gv=await greenVia(from,to);if(gv)routeVias.push(gv)}catch{}drawVias()}
   try{try{routeData=await routeValhalla(from,to,head)}catch{routeData=await routeOSRM(from,to,head)}
     const r={distance:routeData.dist,duration:routeData.dur};
     prepRoute();
@@ -1013,7 +1025,7 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
   catch{if(!opt.quiet)toast('Не удалось построить маршрут');return false}}
-function clearRoute(){routeFrom=null;routeVias=[];drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
+function clearRoute(){routeFrom=null;routeVias=[];routeNoAuto=false;drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
@@ -1044,7 +1056,7 @@ function arrowSVG(s){if(s.type==='arrive')return '<svg viewBox="0 0 24 24"><path
   return `<svg viewBox="0 0 24 24" style="transform:rotate(${ANG[s.mod]||0}deg)"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`}
 function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
   $('routeViaPts').hidden=!routeVias.length;if(routeVias.length){$('routeViaPts').innerHTML='Через: <b></b> <button class="fromx">✕ убрать</button>';
-    $('routeViaPts').querySelector('b').textContent=routeVias.map((v,i)=>(i+1)+'. '+v.name).join(', ');$('routeViaPts').querySelector('.fromx').onclick=()=>{routeVias=[];drawVias();makeRoute(routeTo)}}
+    $('routeViaPts').querySelector('b').textContent=routeVias.map((v,i)=>(i+1)+'. '+v.name+(v.auto?' (авто)':'')).join(', ');$('routeViaPts').querySelector('.fromx').onclick=()=>{if(routeVias.some(v=>v.auto))routeNoAuto=true;routeVias=[];drawVias();makeRoute(routeTo)}}
   $('routeFrom').hidden=!routeFrom;if(routeFrom){$('routeFrom').innerHTML='От: <b></b> <button class="fromx" aria-label="Начать от моего места">✕ от моего места</button>';
     $('routeFrom').querySelector('b').textContent=routeFrom.name;$('routeFrom').querySelector('.fromx').onclick=()=>setFrom(null)}
   $('routeTime').textContent=fmtMin(r.dur);
@@ -1089,7 +1101,7 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
   if(m!=='car')chips.push(`<button class="chip2 ${av.green?'on':''}" data-k="green">${av.green?'✓ ':''}Парки и тропы</button>`);
   if(m!=='car'&&(steep||av.hills))chips.push(`<button class="chip2 ${av.hills?'on':''}" data-k="hills">${av.hills?'✓ ':''}Меньше подъёмов</button>`);
   $('routeWarn').innerHTML=w.join('')+(chips.length?`<div class="chips2">${chips.join('')}</div>`:'');
-  $('routeWarn').querySelectorAll('.chip2').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;S.avoid[m]={...av,[k]:!av[k]};save();
+  $('routeWarn').querySelectorAll('.chip2').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;S.avoid[m]={...av,[k]:!av[k]};save();if(k==='green'){routeNoAuto=false;if(!S.avoid[m].green){routeVias=routeVias.filter(v=>!v.auto);drawVias()}}
     b.disabled=true;b.textContent='Пересчитываю…';const was={d:r.dist,t:r.dur};const ok=await makeRoute(routeTo);
     if(ok&&routeData){const dd=routeData.dist-was.d,dt=routeData.dur-was.t;toast(`${S.avoid[m][k]?'Включено':'Выключено'}: ${Math.abs(dd)<50?'маршрут тот же':(dd>0?'+':'−')+fmtD(Math.abs(dd))+' '+U().d+', '+(dt>0?'+':'−')+fmtMin(Math.abs(dt))}`,3500)}})}
 $('stepsBtn').onclick=()=>{$('stepsList').hidden=!$('stepsList').hidden;$('stepsBtn').textContent=$('stepsList').hidden?'Шаги':'Скрыть шаги'};
@@ -1143,6 +1155,7 @@ function navUpdate(ll,kmh,acc){if(!nav)return;const pr=projectOnRoute(ll),thr={c
       makeRoute(nav.dest,{keepNav:true,quiet:true}).then(ok=>{if(!nav)return;nav.rerouting=false;
         if(!ok){nav.off=0;nav.grace=Date.now()+8000}})}   // не вышло — попробуем снова через 8 секунд
     return}
+  if(routeVias.length&&hav(ll,routeVias[0].ll)<40){routeVias.shift();drawVias()}
   nav.off=0;if(pr.i!==nav.idx){nav.idx=pr.i;routeLine.setLatLngs([ll].concat(nav.c.slice(pr.i+1)))}
   const along=nav.cum[pr.i]+(nav.cum[pr.i+1]-nav.cum[pr.i])*pr.t,left=Math.max(0,nav.total-along);
   navProfUpdate(along);const sLeft=nav.dur*left/nav.total;const arr=new Date(Date.now()+sLeft*1000);
