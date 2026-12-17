@@ -235,6 +235,12 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .rpview{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font:500 12px var(--font);flex:none}
 .replaying #replayBar{display:flex}.replaying .bottom,.replaying .top,.replaying .side,.replaying .locate,.replaying #results{display:none!important}
 .zoomtag{color:var(--accent)}
+#liveZoom{padding:8px 10px;margin:-8px -10px;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}#liveZoom:not(:empty)::after{content:' ⇅';opacity:.7}
+#zoomPop{position:absolute;z-index:900;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(var(--bh,150px) + 8px);display:none;
+  background:var(--panel);border-radius:16px;box-shadow:0 4px 18px rgba(0,0,0,.25);padding:10px 12px;flex-direction:column;gap:6px}
+#zoomPop.on{display:flex}#zoomPop .zr{display:flex;align-items:center;gap:8px}#zoomPop .zr button{width:44px;height:44px;border-radius:12px;background:var(--soft);font-size:22px;flex:none}
+.zrange{flex:1;min-width:0;accent-color:var(--accent);height:36px;margin:0}#zoomPop .zt,.zset .zt{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}#zoomPop .zt b,.zset .zt b{color:var(--fg)}
+.zset .zr{display:flex;align-items:center;gap:8px}.zset .zr button{width:40px;height:40px;border-radius:12px;background:var(--soft);font-size:20px;flex:none}
 .legend{display:flex;align-items:center;gap:3px}.legend i{width:22px;height:6px;border-radius:3px}.legend small{color:var(--muted);font-size:12px;margin-left:6px}
 .track .row .play{background:var(--accent)!important;color:var(--accent-fg)}
 .empty{color:var(--muted);text-align:center;padding:16px 0}
@@ -329,11 +335,11 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
     <div class="group"><div class="label">Стиль карты</div><div class="styles" id="styleList"></div>
       <div class="note">Одна карта для всех режимов. В режиме «Велосипед» поверх рисуются велодорожки, в режиме «Пешком» тропы. «Вело» и «Рельеф» — полные отдельные карты, если захочется.</div></div>
     <div class="group"><div class="label">Масштаб в поездке</div>
-      <div class="seg" id="zoomAdjSeg"><button data-v="-0.5">Дальше</button><button data-v="0">Средне</button><button data-v="0.5">Ближе</button></div>
-      <div class="note">Медленно — карта ближе, быстро — дальше. Здесь можно сдвинуть всё вместе.</div></div>
-    <div class="group"><div class="label">Профиль высот (пешком и велосипед)</div>
+      <div class="zset"><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjR" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><b class="zv"></b><span>Ближе</span></div></div>
+      <div class="note">Медленно — карта ближе, быстро — дальше. Ползунок сдвигает всё вместе. В поездке то же самое — нажмите на «масш.» под скоростью.</div></div>
+    <div class="group"><div class="label">Профиль высот</div>
       <div class="seg" id="profileSeg"><button data-v="auto">Авто</button><button data-v="always">Всегда</button><button data-v="off">Выкл.</button></div>
-      <div class="note">«Авто» — только при серьёзном подъёме. Предупреждения о крутых подъёмах показываются в любом случае.</div></div>
+      <div class="note">«Авто»: пешком и на велосипеде — всегда, на машине — только при крутых подъёмах. Предупреждения о крутизне показываются в любом случае.</div></div>
     <div class="group"><div class="label">Мой темп на велосипеде</div>
       <div class="seg" id="paceSeg"><button data-v="13">Спокойно</button><button data-v="17">Средне</button><button data-v="21">Быстро</button></div>
       <div class="note" id="paceNote"></div></div>
@@ -388,8 +394,9 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
+<div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
 <script>
-const VERSION='0.48 бета';
+const VERSION='0.49 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -430,7 +437,7 @@ function styleKey(){if(S.style!=='auto')return S.style;return isDark()?'dark':'l
 function applyStyle(){const k=styleKey();if(k===curStyle)return;curStyle=k;const s=STYLES[k];
   if(tiles)map.removeLayer(tiles);
   map.getContainer().classList.toggle('night',!!s.night);
-  tiles=L.tileLayer(s.url,{maxZoom:s.max,maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
+  tiles=L.tileLayer(s.url,{maxZoom:Math.max(s.max,20),maxNativeZoom:s.max,attribution:s.att,keepBuffer:1,updateWhenIdle:true,detectRetina:false}).addTo(map);
   tiles.bringToBack()}
 function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';
   $('themeColor').content=d?'#0e1318':'#ffffff';applyStyle()}
@@ -506,7 +513,7 @@ function dest(ll,brg,m){const R=6371000,r=Math.PI/180,b=brg*r,la=ll[0]*r,lo=ll[1
   return[la2/r,(lo+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(la),Math.cos(d)-Math.sin(la)*Math.sin(la2)))/r]}
 /* масштаб по скорости: медленно — ближе, быстро — дальше; плавно, без скачков */
 const ZOOM_CURVE={car:[[0,18.5],[15,18.25],[35,17.5],[60,16.75],[90,16],[120,15.5]],bike:[[0,18.75],[8,18.5],[15,18.25],[25,17.75]],foot:[[0,19],[4,19],[7,18.75]]};
-function driveZoom(kmh,mode=S.mode){const c=ZOOM_CURVE[mode]||ZOOM_CURVE.car,o=+S.zoomAdj||0,cap=v=>Math.min(19,v+o);if(kmh<=c[0][0])return cap(c[0][1]);
+function driveZoom(kmh,mode=S.mode){const c=ZOOM_CURVE[mode]||ZOOM_CURVE.car,o=+S.zoomAdj||0,cap=v=>Math.min(20,v+o);if(kmh<=c[0][0])return cap(c[0][1]);
   for(let i=1;i<c.length;i++)if(kmh<=c[i][0]){const [a,za]=c[i-1],[b,zb]=c[i];return cap(za+(zb-za)*(kmh-a)/(b-a))}return cap(c[c.length-1][1])}
 /* настроено по реальным поездкам: шаг 0,5; отдаляет быстро (разгон), приближает медленно; не чаще раза в 6 с;
    при навигации перед поворотом приближает заранее */
@@ -517,7 +524,7 @@ function smoothZoom(st,kmh,mode,now,minZ){let t=driveZoom(kmh,mode);if(minZ&&min
   if(Math.abs(st.z-st.q)>=0.5&&now-st.lc>=6){st.q+=st.z>st.q?0.5:-0.5;st.n=(st.n||0)+1;st.lc=now}
   return st.q}
 const liveZ={};
-function turnZoom(){if(!nav||nav.nextDist==null)return null;const near=S.mode==='car'?250:80;return nav.nextDist<near?Math.min(19,(S.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null}
+function turnZoom(){if(!nav||nav.nextDist==null)return null;const near=S.mode==='car'?250:80;return nav.nextDist<near?Math.min(20,(S.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null}
 /* куда поставить центр карты, чтобы стрелка стояла напротив направления движения и путь впереди был виден
    (в свободной части экрана между баннером и нижней карточкой; работает и «по движению», и «север сверху») */
 function camCenter(ll,hdg,z){const mc=document.getElementById('map').getBoundingClientRect(),W=mc.width,H=mc.height;
@@ -647,7 +654,7 @@ function rpTrackVis(){rp.layer.eachLayer(l=>{if(l!==rp.mk&&l!==rp.line&&l.setSty
 function rpViewSync(){$('rpViewBtn').textContent=rp.cam?'Обзор':'Как в поездке'}
 /* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
 function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
-  rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const tz=rp.nextDist!=null&&rp.nextDist<(rp.mode==='car'?250:80)?Math.min(19,(rp.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t,tz);
+  rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const tz=rp.nextDist!=null&&rp.nextDist<(rp.mode==='car'?250:80)?Math.min(20,(rp.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t,tz);
   map.setView(camCenter(s.ll,rp.h!=null?rp.h:s.head,z),z,{animate:false});
   $('rpZoom').textContent='масш. '+String(z).replace('.',',')+(rp.zs.n?' ·'+rp.zs.n:'');$('liveZoom').textContent='· масш. '+String(z).replace('.',',')}
 $('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;rpTrackVis();LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
@@ -1516,9 +1523,22 @@ let sigT=null;map.on('moveend zoomend',()=>{clearTimeout(sigT);sigT=setTimeout(r
 
 
 /* ---------- Настройки: тема, стиль, единицы ---------- */
+/* стандарт масштаба: ползунок в настройках и всплывающий в поездке (по нажатию на «масш.») */
+function zoomAdjApply(v){v=Math.max(-2,Math.min(1.5,Math.round(v*4)/4));S.zoomAdj=v;save();liveZ.z=liveZ.q=liveZ.tm=null;curZoomBand=null;
+  if(last&&follow&&(driving||nav||sim))placeMap(last.ll,lastKmh,false);zoomAdjUI()}
+function zoomAdjUI(){const v=+S.zoomAdj||0,t=v===0?'обычный':(v>0?'ближе +':'дальше −')+String(Math.abs(v)).replace('.',',');
+  ['zoomAdjR','zoomAdjP'].forEach(id=>{const r=$(id);if(r&&document.activeElement!==r)r.value=v});document.querySelectorAll('.zv').forEach(e=>e.textContent=t)}
+let zpT=0;function zoomPop(on){$('zoomPop').classList.toggle('on',on);clearTimeout(zpT);if(on)zpT=setTimeout(()=>zoomPop(false),6000)}
+['zoomAdjR','zoomAdjP'].forEach(id=>{$(id).addEventListener('input',e=>{zoomAdjApply(+e.target.value);if(id==='zoomAdjP')zoomPop(true)})});
+document.querySelectorAll('[data-zs]').forEach(b=>b.onclick=()=>{zoomAdjApply((+S.zoomAdj||0)+0.25*+b.dataset.zs);if(b.closest('#zoomPop'))zoomPop(true)});
+$('liveZoom').onclick=e=>{e.stopPropagation();zoomAdjUI();zoomPop(!$('zoomPop').classList.contains('on'))};$('zoomPopX').onclick=()=>zoomPop(false);
+/* провести пальцем по «масш.» вверх/вниз — сразу ближе/дальше */
+{let y0=null,v0=0,moved=false;const z=$('liveZoom');z.addEventListener('pointerdown',e=>{y0=e.clientY;v0=+S.zoomAdj||0;moved=false;z.setPointerCapture(e.pointerId)});
+  z.addEventListener('pointermove',e=>{if(y0==null)return;const dy=y0-e.clientY;if(Math.abs(dy)>8)moved=true;if(moved){zoomAdjApply(v0+Math.round(dy/24)*0.25);zoomPop(true)}});
+  z.addEventListener('pointerup',e=>{if(moved)e.preventDefault();y0=null});z.addEventListener('click',e=>{if(moved){e.stopImmediatePropagation();moved=false}},true)}
 function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
   seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
-segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings()});segBind('zoomAdjSeg','zoomAdj',()=>{liveZ.z=liveZ.q=liveZ.tm=null;curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)});segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
+segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings()});zoomAdjUI();segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
 function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
   b.onclick=()=>{S.style=k;save();renderStyles();applyStyle();estimate()};el.appendChild(b)})}
