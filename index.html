@@ -49,7 +49,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sq{width:48px;height:48px;display:grid;place-items:center;flex:none}
 #devRecBtn{position:relative}#devRecBtn .rd{fill:#e0393e;stroke:none}#devRecBtn.rec{background:#e0393e;color:#fff}#devRecBtn.rec .rd{fill:#fff;animation:recp 1.2s infinite}
 @keyframes recp{50%{opacity:.25}}#recTime{position:absolute;left:0;right:0;bottom:2px;font-size:9px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums}#devRecBtn.rec svg{margin-top:-8px}
-#busy{position:absolute;z-index:960;left:50%;top:70px;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:86%;background:var(--panel);color:var(--fg);
+#busy{position:absolute;z-index:960;left:max(10px,env(safe-area-inset-left,0px));top:70px;display:none;align-items:center;gap:8px;max-width:calc(100% - 92px);background:var(--panel);color:var(--fg);
   border-radius:999px;padding:6px 12px 8px;font-size:13px;box-shadow:0 2px 10px rgba(0,0,0,.22);overflow:hidden;pointer-events:none;white-space:nowrap}
 #busy.on{display:flex}#busy .sp{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}#busyTxt{overflow:hidden;text-overflow:ellipsis}
@@ -415,7 +415,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.53 бета';
+const VERSION='0.54 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1583,7 +1583,7 @@ async function startSim(){if(!routeData){toast('Сначала постройт�
   document.body.classList.add('simulating');simHidden(LS.get('simHidden',false));simUI();startNav(false);sim.timer=setInterval(simTick,100)}
 function stopSim(){if(!sim)return;clearInterval(sim.timer);const s=sim;sim=null;document.body.classList.remove('simulating','simroute');if(nav&&!s.finishing)endNav();
   lastKmh=0;$('spd').textContent='0';moving=false;setArrow()}
-function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.mode];let tr=sim.tr;const AU=sim.auto||sim.fast,FV=simFastV();
+function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P0=SIMP[G.mode],P=sim.fast?{...P0,acc:Math.max(P0.acc,2.6),brk:Math.max(P0.brk,4)}:P0;let tr=sim.tr;const AU=sim.auto||sim.fast,FV=simFastV();
   if(tr&&routeData&&tr.R!==routeData){const an=trAnchor(routeData,trAt(tr.R,tr.d),heading);if(an){tr=sim.tr=trMake(routeData,an.d)}else{tr.R=routeData;}}   // маршрут перестроен
   let lim,ah=null,ta=null,target;
   if(tr){lim=trLimit(tr);if(sim.fast)lim=Math.max(lim,FV);if(sim.tick%5===0){tr.sg=trSign(tr)}if(sim.tick%100===0)for(const ce of cellsAround(trAt(tr.R,tr.d),1))loadSig(ce);
@@ -1599,9 +1599,9 @@ function simTick(){if(!sim)return;const now=Date.now(),dt=0.1*sim.mult,P=SIMP[G.
         sim.waitUntil=now+(sg==='s'?2000:(Math.random()<0.5?0:4000+Math.random()*10000))/sim.mult;if(sim.waitUntil<=now)sim.waitUntil=0}}}
   if(sim.waitUntil){if(now<sim.waitUntil)sim.v=0;else sim.waitUntil=0}
   if(!sim.waitUntil){
-    if(sim.gas)sim.v+=P.acc*dt;else if(sim.brake)sim.v-=P.hard*dt;
+    if(sim.gas)sim.v+=P.acc*dt;else if(sim.brake)sim.v-=(sim.v>12?Math.max(P.hard,7):P.hard)*dt;
     else if(target!=null){if(sim.v<target)sim.v=Math.min(target,sim.v+P.acc*(sim.fast?2.6:1)*dt);else sim.v=Math.max(target,sim.v-P.brk*dt)}else sim.v-=0.4*dt;
-    {const cap=Math.max(lim*1.3,sim.gas||sim.fast?FV:0);if(sim.v>cap)sim.v=Math.max(cap,sim.v-P.brk*dt);sim.v=Math.max(0,sim.v)}   // отпустили газ — сбрасывает плавно
+    {const cap=Math.max(lim*1.3,sim.gas||sim.fast?FV:0);if(sim.v>cap)sim.v=Math.max(cap,sim.v-Math.max(P.brk,5)*dt);sim.v=Math.max(0,sim.v)}   // отпустили газ — сбрасывает плавно
     if(tr){const tot=trCum(tr.R)[tr.R.cum.length-1];tr.d+=sim.v*dt;if(tr.d>=tot){tr.d=tot;sim.v=0}}
     else{let rem=sim.v*dt,guard=0;
       while(rem>0&&guard++<500){const left=sim.edge.len-sim.s;if(rem<left){sim.s+=rem;rem=0;break}
@@ -1631,9 +1631,9 @@ function simUI(){simFastLbl();$('simFast').classList.toggle('on',!!sim.fast);$('
 const hold=(id,key)=>{const b=$(id),on=v=>e=>{if(sim){sim[key]=v;if(v)e.preventDefault()}};
   b.addEventListener('pointerdown',on(true));['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,on(false)))};
 hold('simGas','gas');hold('simBrake','brake');
-/* «⚡»: быстрый разгон до 60 миль/ч (100 км/ч; велосипед 25 ми/ч, пешком бег) и держит скорость; тормоз отменяет */
-function simFastV(){const mi=S.units==='mi';return G.mode==='car'?(mi?60*0.44704:100/3.6):G.mode==='bike'?(mi?25*0.44704:40/3.6):(mi?7*0.44704:11/3.6)}
-function simFastLbl(){const mi=S.units==='mi';$('simFast').textContent='⚡ '+(G.mode==='car'?(mi?60:100):G.mode==='bike'?(mi?25:40):(mi?7:11))}
+/* «⚡»: быстрый разгон до 60 миль/ч (100 км/ч) в любом режиме и держит скорость; тормоз отменяет */
+function simFastV(){return S.units==='mi'?60*0.44704:100/3.6}                              // в любом режиме — проскочить скучные прямые
+function simFastLbl(){$('simFast').textContent='⚡ '+(S.units==='mi'?60:100)}
 $('simFast').onclick=()=>{if(!sim)return;sim.fast=!sim.fast;$('simFast').classList.toggle('on',sim.fast);if(sim.fast)toast('Разгон до '+$('simFast').textContent.slice(2)+' '+U().sp+' — тормоз отменит',1800)};
 $('simBrake').addEventListener('pointerdown',()=>{if(sim&&sim.fast){sim.fast=false;$('simFast').classList.remove('on')}});
 $('simAuto').onclick=()=>{if(!sim)return;sim.auto=!sim.auto;LS.set('simAuto',sim.auto);simUI()};
