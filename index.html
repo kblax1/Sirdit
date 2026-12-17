@@ -188,6 +188,8 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .nptxt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 #navProf .elev{height:30px}
 .frompin{width:24px;height:24px;border-radius:50%;background:#12a150;color:#fff;font:700 12px/20px var(--font);text-align:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+#routeViaPts{font-size:14px}#routeViaPts b{font:600 14px var(--font);color:var(--fg)}
+.viapin{width:22px;height:22px;border-radius:50%;background:#2f6fe4;color:#fff;font:700 11px/18px var(--font);text-align:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 #routeFrom{font-size:14px}#routeFrom b{font:600 14px var(--font);color:var(--fg)}.fromx{color:var(--accent);font-size:13px;padding:0 0 0 6px}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
@@ -286,7 +288,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="navProf"><div class="nptxt" id="navProfTxt"></div><div id="navProfSvg"></div></div>
   <div id="routePanel" hidden>
-    <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeFrom" hidden></small><small id="routeInfo"></small><small id="routeVia"></small></div>
+    <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeFrom" hidden></small><small id="routeViaPts" hidden></small><small id="routeInfo"></small><small id="routeVia"></small></div>
       <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="routeWarn"></div>
     <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="simBtn">Имитация</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
@@ -373,7 +375,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.38 бета';
+const VERSION='0.39 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -931,6 +933,7 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
     <div class="pacts">
       <button class="btn" id="pRoute"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Маршрут</button>
       <button class="btn ghost" id="pFrom">Отсюда</button>
+      <button class="btn ghost" id="pVia">Через это место</button>
       ${phone?`<a class="btn ghost" href="tel:${esc(phone.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}
       ${site?`<a class="btn ghost" href="${esc(site.startsWith('http')?site:'https://'+site)}" target="_blank" rel="noopener">Сайт</a>`:''}
       ${isFuel?`<a class="btn ghost" href="https://www.gasbuddy.com/gaspricemap?lat=${p.ll[0].toFixed(5)}&lng=${p.ll[1].toFixed(5)}" target="_blank" rel="noopener">$ Цены GasBuddy</a>`:''}
@@ -943,6 +946,7 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
   if(stt)$('pHours').onclick=()=>{const w=$('pWeek');w.hidden=!w.hidden;$('pHours').classList.toggle('open',!w.hidden)};
   $('pRoute').onclick=()=>{closeSheets();routeName=p.name;makeRoute(p.ll)};
   $('pFrom').onclick=()=>{setFrom({ll:p.ll,name:p.name||'Точка на карте'})};
+  $('pVia').onclick=()=>{addVia({ll:p.ll,name:p.name||'Точка на карте'})};
   if(fromList)$('pBack').onclick=()=>{openSheet('rsheet',false)}}
 async function openPlace(p,fromList){if(p.geo){const r=await resolveAddr(p);Object.assign(p,r)}curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
   map.setView(p.ll,Math.max(map.getZoom(),16));map.panBy([0,Math.round(innerHeight*0.2)],{animate:false});
@@ -960,19 +964,23 @@ const VT={1:['depart',''],2:['depart','right'],3:['depart','left'],4:['arrive','
   25:['merge',''],26:['roundabout',''],27:['exit roundabout',''],37:['merge','right'],38:['merge','left']};
 async function routeValhalla(from,to,head){
   const costing={car:'auto',foot:'pedestrian',bike:'bicycle'}[S.mode];
-  const av=S.avoid[S.mode]||{},noHwy=!!av.hwy,flat=!!av.hills;
-  const co={bicycle:{bicycle_type:'Hybrid',cycling_speed:S.pace,use_roads:noHwy?0:0.15,use_hills:flat?0:(S.pace<16?0.2:0.4),avoid_bad_surfaces:0.3},
-    pedestrian:{walking_speed:4.8,use_hills:flat?0:0.5},auto:noHwy?{use_highways:0,use_tolls:0.2}:{}};
+  const av=S.avoid[S.mode]||{},noHwy=!!av.hwy,flat=!!av.hills,green=!!av.green;
+  const co={bicycle:{bicycle_type:green?'Mountain':'Hybrid',cycling_speed:S.pace,use_roads:noHwy||green?0:0.15,use_hills:flat?0:(S.pace<16?0.2:0.4),avoid_bad_surfaces:green?0:0.3},
+    pedestrian:green?{walking_speed:4.8,use_hills:flat?0:0.5,walkway_factor:0.4,use_tracks:0.8,max_hiking_difficulty:3,sidewalk_factor:1.4,use_living_streets:0.8}:{walking_speed:4.8,use_hills:flat?0:0.5},
+    auto:noHwy?{use_highways:0,use_tolls:0.2}:{}};
   const start={lat:from[0],lon:from[1]};if(head!=null){start.heading=Math.round(head);start.heading_tolerance=S.mode==='car'?45:60}
-  const q={locations:[start,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions',elevation_interval:30};
+  const vias=(routeVias||[]).map(v=>({lat:v.ll[0],lon:v.ll[1],type:S.mode==='car'?'through':'via'}));
+  const q={locations:[start,...vias,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions',elevation_interval:30};
   const js=await getJSON('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)),{},25000);
-  const leg=js.trip.legs[0],coords=decode6(leg.shape),sm=js.trip.summary;
+  const legs=js.trip.legs,sm=js.trip.summary;let coords=[],man=[],elev=[];
+  legs.forEach(l=>{const c=decode6(l.shape),off=coords.length;coords=coords.concat(c);(l.maneuvers||[]).forEach(m=>man.push({...m,begin_shape_index:m.begin_shape_index+off}));if(Array.isArray(l.elevation))elev=elev.concat(l.elevation)});
+  const leg={maneuvers:man,elevation:elev.length?elev:null};
   const hwyM=leg.maneuvers.reduce((a,m)=>a+(m.highway?m.length*1000:0),0);
   return{coords,dist:sm.length*1000,dur:sm.time,src:'Valhalla',elev:Array.isArray(leg.elevation)?leg.elevation:null,elevStep:30,
     hwyM,hasHwy:!!sm.has_highway||hwyM>0,hasToll:!!sm.has_toll,
     steps:leg.maneuvers.map(m=>{const [type,mod]=VT[m.type]||['turn',''];return{i:m.begin_shape_index,ll:coords[m.begin_shape_index],type,mod,exit:m.roundabout_exit_count,
       name:(m.street_names||[])[0]||'',text:(m.instruction||'').replace(/\.$/,''),verbal:(m.verbal_pre_transition_instruction||m.instruction||'').replace(/\.$/,'')}})}}
-async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
+async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de/${MODE[S.mode].router}/route/v1/driving/${from[1]},${from[0]};${(routeVias||[]).map(v=>v.ll[1]+','+v.ll[0]+';').join('')}${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true${head!=null?`&bearings=${Math.round(head)},${S.mode==='car'?45:60};`:''}`;
   const js=await getJSON(u,{},20000);const r=js.routes&&js.routes[0];if(!r)throw 0;
   return{coords:r.geometry.coordinates.map(c=>[c[1],c[0]]),dist:r.distance,dur:S.mode==='bike'?r.distance/(S.pace/3.6):r.duration,src:'OSRM',
     steps:r.legs.flatMap(l=>l.steps).map(s=>({ll:[s.maneuver.location[1],s.maneuver.location[0]],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||s.ref||''}))}}
@@ -981,7 +989,10 @@ async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de
 let routeName='',lastTrip=null,routeTo=null,routeLine=null,routeData=null,nav=null,voiceOn=LS.get('voice',true);
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function fmtMin(s){const m=Math.max(1,Math.round(s/60));return m>59?Math.floor(m/60)+' ч '+m%60+' мин':m+' мин'}
-let routeFrom=null,fromMarker=null;
+let routeFrom=null,fromMarker=null,routeVias=[];const viaLayer=L.layerGroup().addTo(map);
+function drawVias(){viaLayer.clearLayers();routeVias.forEach((v,i)=>L.marker(v.ll,{icon:L.divIcon({className:'',html:`<div class="viapin">${i+1}</div>`,iconSize:[22,22],iconAnchor:[11,11]}),zIndexOffset:850}).addTo(viaLayer))}
+function addVia(v){if(routeVias.length>=3){toast('Можно не больше 3 промежуточных точек');return}routeVias.push(v);drawVias();closeAll();clearSearch();
+  if(routeTo)makeRoute(routeTo);else toast('Точка добавлена. Теперь найдите, куда — и нажмите «Маршрут»',4000)}
 function setFrom(f){routeFrom=f;if(fromMarker)map.removeLayer(fromMarker);
   fromMarker=f?L.marker(f.ll,{icon:L.divIcon({className:'',html:'<div class="frompin">A</div>',iconSize:[24,24],iconAnchor:[12,12]}),zIndexOffset:900}).addTo(map):null;
   closeAll();clearSearch();
@@ -1002,7 +1013,7 @@ async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keep
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
   catch{if(!opt.quiet)toast('Не удалось построить маршрут');return false}}
-function clearRoute(){routeFrom=null;if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
+function clearRoute(){routeFrom=null;routeVias=[];drawVias&&drawVias();if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
@@ -1032,6 +1043,8 @@ function prepRoute(){const c=routeData.coords,cum=[0];for(let i=1;i<c.length;i++
 function arrowSVG(s){if(s.type==='arrive')return '<svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>';if(s.type==='depart')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg>';
   return `<svg viewBox="0 0 24 24" style="transform:rotate(${ANG[s.mod]||0}deg)"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`}
 function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
+  $('routeViaPts').hidden=!routeVias.length;if(routeVias.length){$('routeViaPts').innerHTML='Через: <b></b> <button class="fromx">✕ убрать</button>';
+    $('routeViaPts').querySelector('b').textContent=routeVias.map((v,i)=>(i+1)+'. '+v.name).join(', ');$('routeViaPts').querySelector('.fromx').onclick=()=>{routeVias=[];drawVias();makeRoute(routeTo)}}
   $('routeFrom').hidden=!routeFrom;if(routeFrom){$('routeFrom').innerHTML='От: <b></b> <button class="fromx" aria-label="Начать от моего места">✕ от моего места</button>';
     $('routeFrom').querySelector('b').textContent=routeFrom.name;$('routeFrom').querySelector('.fromx').onclick=()=>setFrom(null)}
   $('routeTime').textContent=fmtMin(r.dur);
@@ -1073,6 +1086,7 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
     const pm=S.profile||'auto';if(m!=='car'&&(pm==='always'||(pm==='auto'&&steep)))w.push(profileSVG(es))}
   const chips=[];
   if(r.hasHwy||av.hwy)chips.push(`<button class="chip2 ${av.hwy?'on':''}" data-k="hwy">${av.hwy?'✓ ':''}Без шоссе</button>`);
+  if(m!=='car')chips.push(`<button class="chip2 ${av.green?'on':''}" data-k="green">${av.green?'✓ ':''}Парки и тропы</button>`);
   if(m!=='car'&&(steep||av.hills))chips.push(`<button class="chip2 ${av.hills?'on':''}" data-k="hills">${av.hills?'✓ ':''}Меньше подъёмов</button>`);
   $('routeWarn').innerHTML=w.join('')+(chips.length?`<div class="chips2">${chips.join('')}</div>`:'');
   $('routeWarn').querySelectorAll('.chip2').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;S.avoid[m]={...av,[k]:!av[k]};save();
