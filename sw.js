@@ -1,5 +1,5 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.56';
+const VERSION = 'sirdit-app-0.57';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -29,6 +29,23 @@ self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(
 // Один ключ для a./b./c. поддоменов, чтобы плитка не скачивалась трижды.
 const tileKey = url => url.replace(/\/\/[abcd]\./, '//');
 
+// Нет сети и нет этой плитки — берём менее подробную из памяти и увеличиваем её кусок (вместо пустого квадрата)
+async function parentTile(cache, url) {
+  const m = url.match(/\/(\d+)\/(\d+)\/(\d+)\.png/); if (!m || typeof OffscreenCanvas === 'undefined') return null;
+  const z = +m[1], x = +m[2], y = +m[3];
+  for (let d = 1; d <= 6 && z - d >= 0; d++) {
+    const px = x >> d, py = y >> d, pu = url.replace(m[0], `/${z - d}/${px}/${py}.png`);
+    const hit = await cache.match(tileKey(pu)); if (!hit) continue;
+    try {
+      const bmp = await createImageBitmap(await hit.blob()), sz = bmp.width / 2 ** d;
+      const cv = new OffscreenCanvas(256, 256), ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(bmp, (x - (px << d)) * sz, (y - (py << d)) * sz, sz, sz, 0, 0, 256, 256);
+      return new Response(await cv.convertToBlob({ type: 'image/png' }), { headers: { 'content-type': 'image/png' } });
+    } catch { return null }
+  }
+  return null;
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -45,7 +62,8 @@ self.addEventListener('fetch', e => {
         if (res.ok) cache.put(key, res.clone());   // каждая просмотренная плитка остаётся на телефоне
         return res;
       } catch {
-        try { return await fetch(req); } catch { return new Response('', { status: 504 }); }
+        try { return await fetch(req); } catch {}
+        return (await parentTile(cache, url)) || new Response('', { status: 504 });
       }
     })());
     return;
