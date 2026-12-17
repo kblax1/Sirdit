@@ -187,6 +187,8 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 .navigating #navProf.on{display:flex}.replaying #navProf{display:none!important}
 .nptxt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 #navProf .elev{height:30px}
+.frompin{width:24px;height:24px;border-radius:50%;background:#12a150;color:#fff;font:700 12px/20px var(--font);text-align:center;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+#routeFrom{font-size:14px}#routeFrom b{font:600 14px var(--font);color:var(--fg)}.fromx{color:var(--accent);font-size:13px;padding:0 0 0 6px}
 #navTop{position:absolute;z-index:520;top:calc(env(safe-area-inset-top,0px) + 10px);left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));
   display:none;align-items:center;gap:12px;padding:12px 8px 12px 14px;background:var(--accent);color:var(--accent-fg);border:0}
 .navic{width:44px;height:44px;flex:none;stroke-width:2.6;transition:transform .2s}
@@ -284,7 +286,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
   <div id="navRow"><div><b id="navLeft">—</b><small id="navSub"></small></div><button class="btn danger" id="navEnd">Завершить</button></div>
   <div id="navProf"><div class="nptxt" id="navProfTxt"></div><div id="navProfSvg"></div></div>
   <div id="routePanel" hidden>
-    <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeInfo"></small><small id="routeVia"></small></div>
+    <div class="rphead"><div class="rpinfo"><b id="routeTime">—</b><small id="routeFrom" hidden></small><small id="routeInfo"></small><small id="routeVia"></small></div>
       <button class="sq" id="routeClose" aria-label="Убрать маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="routeWarn"></div>
     <div class="row"><button class="btn" id="navGo"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Поехали</button><button class="btn ghost" id="simBtn">Имитация</button><button class="btn ghost" id="stepsBtn">Шаги</button></div>
@@ -368,7 +370,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.36 бета';
+const VERSION='0.37 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -925,6 +927,7 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
     ${stt?`<button class="phours ptoggle" id="pHours">${openBadge(oh)} <span class="chev">▾</span></button>`:oh?`<div class="phours"><span>${ruHours(esc(oh))}</span></div>`:p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':(t.amenity||t.shop||t.tourism)?'<div class="note">Часы работы неизвестны, уточните в Google</div>':''}
     <div class="pacts">
       <button class="btn" id="pRoute"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Маршрут</button>
+      <button class="btn ghost" id="pFrom">Отсюда</button>
       ${phone?`<a class="btn ghost" href="tel:${esc(phone.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}
       ${site?`<a class="btn ghost" href="${esc(site.startsWith('http')?site:'https://'+site)}" target="_blank" rel="noopener">Сайт</a>`:''}
       ${isFuel?`<a class="btn ghost" href="https://www.gasbuddy.com/gaspricemap?lat=${p.ll[0].toFixed(5)}&lng=${p.ll[1].toFixed(5)}" target="_blank" rel="noopener">$ Цены GasBuddy</a>`:''}
@@ -936,6 +939,7 @@ function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
     <div class="note">${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}</div>`;
   if(stt)$('pHours').onclick=()=>{const w=$('pWeek');w.hidden=!w.hidden;$('pHours').classList.toggle('open',!w.hidden)};
   $('pRoute').onclick=()=>{closeSheets();routeName=p.name;makeRoute(p.ll)};
+  $('pFrom').onclick=()=>{setFrom({ll:p.ll,name:p.name||'Точка на карте'})};
   if(fromList)$('pBack').onclick=()=>{openSheet('rsheet',false)}}
 async function openPlace(p,fromList){if(p.geo){const r=await resolveAddr(p);Object.assign(p,r)}curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
   map.setView(p.ll,Math.max(map.getZoom(),16));map.panBy([0,Math.round(innerHeight*0.2)],{animate:false});
@@ -974,10 +978,18 @@ async function routeOSRM(from,to,head){const u=`https://routing.openstreetmap.de
 let routeName='',lastTrip=null,routeTo=null,routeLine=null,routeData=null,nav=null,voiceOn=LS.get('voice',true);
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function fmtMin(s){const m=Math.max(1,Math.round(s/60));return m>59?Math.floor(m/60)+' ч '+m%60+' мин':m+' мин'}
-async function makeRoute(to,opt={}){routeTo=to;const from=last?last.ll:[map.getCenter().lat,map.getCenter().lng];
+let routeFrom=null,fromMarker=null;
+function setFrom(f){routeFrom=f;if(fromMarker)map.removeLayer(fromMarker);
+  fromMarker=f?L.marker(f.ll,{icon:L.divIcon({className:'',html:'<div class="frompin">A</div>',iconSize:[24,24],iconAnchor:[12,12]}),zIndexOffset:900}).addTo(map):null;
+  closeAll();clearSearch();
+  if(routeTo&&f){makeRoute(routeTo)}
+  else if(f)toast('Начало: '+f.name+'. Теперь найдите, куда — и нажмите «Маршрут»',4500);
+  else if(routeTo)makeRoute(routeTo)}   // своё начало маршрута («Отсюда»); null — от вашего местоположения
+async function makeRoute(to,opt={}){routeTo=to;const custom=routeFrom&&!opt.keepNav;
+  const from=custom?routeFrom.ll:last?last.ll:[map.getCenter().lat,map.getCenter().lng];
   if(!navigator.onLine){toast('Маршрут строится только с интернетом');return false}
-  if(!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
-  const head=S.mode!=='foot'&&(opt.keepNav||moving||driving)?curHeading():null;   // пешком развернуться можно, на машине — нет
+  if(!custom&&!last&&!opt.quiet)toast('GPS ещё не поймал вас. Строю от центра карты.');
+  const head=!custom&&S.mode!=='foot'&&(opt.keepNav||moving||driving)?curHeading():null;   // пешком развернуться можно, на машине — нет
   try{try{routeData=await routeValhalla(from,to,head)}catch{routeData=await routeOSRM(from,to,head)}
     const r={distance:routeData.dist,duration:routeData.dur};
     prepRoute();
@@ -987,7 +999,7 @@ async function makeRoute(to,opt={}){routeTo=to;const from=last?last.ll:[map.getC
     showRoutePanel();setFollow(false);
     map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]});return true}
   catch{if(!opt.quiet)toast('Не удалось построить маршрут');return false}}
-function clearRoute(){if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
+function clearRoute(){routeFrom=null;if(fromMarker){map.removeLayer(fromMarker);fromMarker=null}if(routeLine)map.removeLayer(routeLine);if(searchMarker)map.removeLayer(searchMarker);routeLine=routeTo=routeData=null;$('routePanel').hidden=true;$('stepsList').hidden=true}
 $('routeClose').onclick=()=>{if(nav)endNav();clearRoute()};
 
 const ANG={straight:0,'slight right':40,right:90,'sharp right':135,uturn:180,'sharp left':-135,left:-90,'slight left':-40};
@@ -1017,6 +1029,8 @@ function prepRoute(){const c=routeData.coords,cum=[0];for(let i=1;i<c.length;i++
 function arrowSVG(s){if(s.type==='arrive')return '<svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>';if(s.type==='depart')return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg>';
   return `<svg viewBox="0 0 24 24" style="transform:rotate(${ANG[s.mod]||0}deg)"><path d="M12 20V5M6 11l6-6 6 6"/></svg>`}
 function showRoutePanel(){const r=routeData,arr=new Date(Date.now()+r.dur*1000);
+  $('routeFrom').hidden=!routeFrom;if(routeFrom){$('routeFrom').innerHTML='От: <b></b> <button class="fromx" aria-label="Начать от моего места">✕ от моего места</button>';
+    $('routeFrom').querySelector('b').textContent=routeFrom.name;$('routeFrom').querySelector('.fromx').onclick=()=>setFrom(null)}
   $('routeTime').textContent=fmtMin(r.dur);
   $('routeInfo').textContent=`${fmtD(r.dist)} ${U().d} · прибытие ${arr.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}`;
   const by={};r.all.forEach(s=>{if(s.name)by[s.name]=(by[s.name]||0)+s.len});const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);
@@ -1092,7 +1106,7 @@ function finishNav(arrived){if(!nav)return;if(sim)sim.finishing=true;const st=na
   $('sumReplay').hidden=true;recP.then(t=>{if(t){lastSaved=t;$('sumReplay').hidden=false}});
   if(sim){stopSim();$('sumTitle').textContent=(arrived?'Вы прибыли':'Поездка завершена')+' (имитация)'}
   openSheet('tripSum',false)}
-async function redoTrip(){if(!lastTrip)return;closeAll();if(S.mode!==lastTrip.mode)setMode(lastTrip.mode);routeName=lastTrip.name;
+async function redoTrip(){if(!lastTrip)return;closeAll();routeFrom=null;if(S.mode!==lastTrip.mode)setMode(lastTrip.mode);routeName=lastTrip.name;
   toast('Строю маршрут заново…');const ok=await makeRoute(lastTrip.dest);if(ok){$('toast').hidden=true;startNav(false)}}
 $('sumAgain').onclick=redoTrip;let lastSaved=null;$('sumReplay').onclick=()=>{if(lastSaved)startReplay(lastSaved)};
 $('sumDone').onclick=()=>{closeAll();clearRoute()};
