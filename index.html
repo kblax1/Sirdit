@@ -324,7 +324,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.25 бета';
+const VERSION='0.26 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -695,11 +695,44 @@ function fromOverpass(e,fallback){const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon
   const k=['shop','amenity','tourism','leisure'].find(x=>t[x]);
   return{ll,name:t.name||t.brand||fallback||kindOf(t[k],k),kind:kindOf(t[k],k),addr:[t['addr:housenumber']&&t['addr:street']?t['addr:housenumber']+' '+t['addr:street']:t['addr:street'],t['addr:city']].filter(Boolean).join(', '),
     tags:t,osm:{type:e.type,id:e.id}}}
-function fromPhoton(f){const p=f.properties;return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],
-  name:p.name||[p.housenumber,p.street].filter(Boolean).join(' ')||'Место',kind:kindOf(p.osm_value,p.osm_key),
-  addr:[p.housenumber&&p.street?p.housenumber+' '+p.street:p.street,p.city||p.county,p.state].filter(Boolean).join(', '),
-  osm:{type:{N:'node',W:'way',R:'relation'}[p.osm_type],id:p.osm_id}}}
-const photon=(q,n,extra='')=>{const [lat,lon]=here();return getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lon}&limit=${n}${extra}`,{},12000).then(js=>js.features.map(fromPhoton))};
+/* ---------- Умный поиск: рядом с вами, адреса по номеру дома, без мусора ---------- */
+const JUNK=/^(postcode|postal_code|forest|wood|allotments|farmland|meadow|grassland|scrub|administrative|boundary|census|political|heath|wetland|landuse|unclassified|track|path|footway|service|cycleway|bridleway|river|stream|ditch|drain|canal)$/;
+function fromPhoton(f){const p=f.properties,isHouse=p.type==='house'||(!p.name&&p.housenumber);
+  const street=p.street||(p.type==='street'?p.name:'');
+  return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],
+    name:isHouse?[p.housenumber,p.street].filter(Boolean).join(' '):(p.name||[p.housenumber,p.street].filter(Boolean).join(' ')||'Место'),
+    kind:isHouse?'Адрес':p.type==='street'?'Улица':['city','town','village','locality','district'].includes(p.type)?kindOf(p.osm_value,p.osm_key)||'Населённый пункт':kindOf(p.osm_value,p.osm_key),
+    addr:[!isHouse&&p.housenumber&&street?p.housenumber+' '+street:(!isHouse&&p.type!=='street'?street:''),p.city||p.county,p.state].filter(Boolean).join(', '),
+    osm:{type:{N:'node',W:'way',R:'relation'}[p.osm_type],id:p.osm_id},junk:JUNK.test(p.osm_value||'')||JUNK.test(p.type||'')||p.osm_key==='boundary'}}
+function bboxAround(ll,km){const dl=km/111,dn=km/(111*Math.cos(ll[0]*Math.PI/180));return[ll[1]-dn,ll[0]-dl,ll[1]+dn,ll[0]+dl]}
+async function photon(q,n,extra='',km=null){const ll=here();const bb=km?'&bbox='+bboxAround(ll,km).map(v=>v.toFixed(4)).join(','):'';
+  const js=await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${ll[0].toFixed(5)}&lon=${ll[1].toFixed(5)}&location_bias_scale=0.1&zoom=14&limit=${n}${bb}${extra}`,{},12000);
+  return js.features.map(fromPhoton).filter(p=>!p.junk&&(!km||hav(ll,p.ll)<=km*1500))}
+/* «356», «356 ren», «3568 Baxter» → адреса рядом, у которых номер дома начинается с этих цифр */
+async function addrPrefix(q){const m=q.match(/^(\d{1,6})[a-z]?\s*(.*)$/i);if(!m)return[];const num=m[1],st=m[2].trim();
+  const [lat,lon]=here(),R=st?15000:6000;
+  const stRe=st?`["addr:street"~"(^|[ ])${st.replace(/[^\p{L}\d ]/gu,'').replace(/\s+/g,'.*')}",i]`:'';
+  const js=await overpass(`[out:json][timeout:15];nwr["addr:housenumber"~"^${num}"]${stRe}(around:${R},${lat},${lon});out center 60;`);
+  if(!js)return[];
+  return js.elements.map(e=>{const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon]:e.center?[e.center.lat,e.center.lon]:null;if(!ll||!t['addr:street'])return null;
+    return{ll,name:t['addr:housenumber']+' '+t['addr:street'],kind:t.name?(t.name):'Адрес',addr:[t['addr:city'],t['addr:state']].filter(Boolean).join(', '),tags:t,osm:{type:e.type,id:e.id}}}).filter(Boolean)}
+/* полный адрес по Enter — база адресов США (TIGER) через Nominatim: там есть номера, которых нет на карте */
+async function nominatimAddr(q){const ll=here(),bb=bboxAround(ll,60);
+  const js=await getJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&viewbox=${bb[0]},${bb[3]},${bb[2]},${bb[1]}&bounded=1&q=${encodeURIComponent(q)}`,{},12000);
+  return js.map(r=>{const a=r.address||{};return{ll:[+r.lat,+r.lon],name:a.house_number&&a.road?a.house_number+' '+a.road:(r.name||(r.display_name||'').split(',')[0]),
+    kind:a.house_number?'Адрес':kindOf(r.type,r.category),addr:[a.city||a.town||a.village||a.county,a.state].filter(Boolean).join(', '),osm:{type:r.osm_type,id:r.osm_id}}})}
+function mergeNear(lists){const me=here(),out=[];
+  for(const p of lists.flat()){if(!p)continue;p.d=hav(me,p.ll);
+    if(!out.some(q=>q.name.toLowerCase()===p.name.toLowerCase()&&hav(q.ll,p.ll)<120))out.push(p)}
+  return out.sort((a,b)=>a.d-b.d)}
+/* рядом → шире → весь мир, пока не найдётся */
+async function smartSearch(q,n,full){const digits=/^\d/.test(q);
+  const jobs=[photon(q,15,'',60).catch(()=>[])];if(digits)jobs.push(addrPrefix(q).catch(()=>[]));if(full&&digits)jobs.push(nominatimAddr(q).catch(()=>[]));
+  let res=mergeNear(await Promise.all(jobs));
+  if(digits)res.sort((a,b)=>(b.name.startsWith(q.split(' ')[0])?1:0)-(a.name.startsWith(q.split(' ')[0])?1:0)||a.d-b.d);
+  if(res.length<3){const wide=await photon(q,10,'',400).catch(()=>[]);res=mergeNear([res,wide])}
+  if(!res.length){const world=await photon(q,10).catch(()=>[]);res=mergeNear([world])}
+  return res.slice(0,n)}
 
 /* Подсказки при наборе */
 const sugBox=$('results');let sugT=null,sugN=0;
@@ -710,7 +743,7 @@ function rowHTML(p,i){const t=p.tags||{};return `<span class="rn"><b>${esc(p.nam
 $('q').addEventListener('focus',()=>{if(!$('q').value.trim())showCats()});
 $('q').addEventListener('input',()=>{const q=$('q').value.trim();clearTimeout(sugT);if(!q){showCats();return}if(q.length<2)return;
   sugT=setTimeout(async()=>{const my=++sugN;const cats=CATS.filter(c=>c.w.test(q)||c.t.toLowerCase().startsWith(q.toLowerCase()));
-    let places=[];if(navigator.onLine){try{places=await photon(q,7)}catch{}}if(my!==sugN||$('q').value.trim()!==q)return;
+    let places=[];if(navigator.onLine){try{places=await smartSearch(q,8,false)}catch{}}if(my!==sugN||$('q').value.trim()!==q)return;
     const me=here();places.forEach(p=>p.d=hav(me,p.ll));
     sugBox.innerHTML='';const list=document.createElement('div');list.className='rlist';
     cats.forEach(c=>{const b=document.createElement('button');b.innerHTML=`<span class="rn"><b>${esc(c.t)}</b><em>рядом</em></span><small>Искать все места этого типа</small>`;
@@ -769,7 +802,7 @@ async function catSearch(c){$('q').blur();sugBox.hidden=true;if(!navigator.onLin
 $('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;clearTimeout(sugT);sugN++;
   const cat=CATS.find(c=>c.w.test(q)||c.t.toLowerCase()===q.toLowerCase());if(cat)return catSearch(cat);
   $('q').blur();if(!navigator.onLine){toast('Поиск работает только с интернетом');return}
-  try{showResults(q,await photon(q,15),'Ничего не нашлось')}catch{toast('Поиск сейчас недоступен')}};
+  toast('Ищу…',15000);try{const r=await smartSearch(q,20,true);$('toast').hidden=true;showResults(q,r,'Ничего не нашлось')}catch{toast('Поиск сейчас недоступен')}};
 
 /* Карточка места */
 let placeLL=null,searchMarker=null,curPlace=null;
