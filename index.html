@@ -385,7 +385,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.42 бета';
+const VERSION='0.43 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -513,10 +513,19 @@ function smoothZoom(st,kmh,mode,now,minZ){let t=driveZoom(kmh,mode);if(minZ&&min
   return st.q}
 const liveZ={};
 function turnZoom(){if(!nav||nav.nextDist==null)return null;const near=S.mode==='car'?250:80;return nav.nextDist<near?Math.min(19,(S.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null}
+/* куда поставить центр карты, чтобы стрелка стояла напротив направления движения и путь впереди был виден
+   (в свободной части экрана между баннером и нижней карточкой; работает и «по движению», и «север сверху») */
+function camCenter(ll,hdg,z){const mc=document.getElementById('map').getBoundingClientRect(),W=mc.width,H=mc.height;
+  const topEl=[$('navTop'),$('driveTop')].find(e=>e&&e.offsetParent),top=(topEl?topEl.getBoundingClientRect().bottom:mc.top+70)-mc.top;
+  const bot=document.querySelector('.bottom').getBoundingClientRect().top-mc.top;
+  const vy=(top+bot)/2,vx=W/2,R=Math.max(40,Math.min((bot-top)/2,W/2)-36);
+  let px=vx,py=vy;if(hdg!=null){const a=(hdg+bearing())*Math.PI/180;px=vx-Math.sin(a)*R*0.62;py=vy+Math.cos(a)*R*0.62}   // стрелка — назад от направления
+  const dx=W/2-px,dy=H/2-py,dist=Math.hypot(dx,dy);if(dist<1)return ll;
+  const mpp=156543.03*Math.cos(ll[0]*Math.PI/180)/2**z,ang=Math.atan2(dx,-dy)*180/Math.PI;
+  return dest(ll,-bearing()+ang,dist*mpp)}
 function placeMap(ll,kmh,animate){const z=driving?smoothZoom(liveZ,kmh,S.mode,Date.now()/1000,turnZoom()):autoZoom(kmh);
   if(!driving){if(z!==curZoomBand){curZoomBand=z;map.setView(ll,z)}else map.panTo(ll,{animate:false});return}
-  const mpp=156543.03*Math.cos(ll[0]*Math.PI/180)/2**z,ahead=innerHeight*0.2*mpp;   // вы внизу экрана, впереди больше дороги
-  const c=dest(ll,-bearing(),ahead);
+  const c=camCenter(ll,heading,z);
   $('liveZoom').textContent='· масш. '+String(z).replace('.',',');
   if(z!==curZoomBand){curZoomBand=z;map.setView(c,z,{animate:true,duration:.6})}else map.setView(c,z,{animate:!!animate,pan:{duration:.8,easeLinearity:1}})}
 function updateMe(ll,kmh,gpsHead,acc){
@@ -634,7 +643,7 @@ function rpViewSync(){$('rpViewBtn').textContent=rp.cam?'Обзор':'Как в 
 /* «как в поездке»: тот же масштаб по скорости, поворот по ходу и взгляд вперёд, что и в режиме езды */
 function rpCamera(s){if(s.head!=null){rp.h=rp.h==null?s.head:rp.h;rp.h=(rp.h+angDiff(s.head,rp.h)*0.35+360)%360;rotateTo(-rp.h)}
   rp.zs=rp.zs||{};if(rp.lt!=null&&Math.abs(rp.t-rp.lt)>30)rp.zs={};rp.lt=rp.t;const tz=rp.nextDist!=null&&rp.nextDist<(rp.mode==='car'?250:80)?Math.min(19,(rp.mode==='car'?18.25:19)+(+S.zoomAdj||0)):null;const z=smoothZoom(rp.zs,s.kmh,rp.mode,rp.t,tz);
-  const mpp=156543.03*Math.cos(s.ll[0]*Math.PI/180)/2**z;map.setView(dest(s.ll,-bearing(),innerHeight*0.2*mpp),z,{animate:false});
+  map.setView(camCenter(s.ll,rp.h!=null?rp.h:s.head,z),z,{animate:false});
   $('rpZoom').textContent='масш. '+String(z).replace('.',',')+(rp.zs.n?' ·'+rp.zs.n:'');$('liveZoom').textContent='· масш. '+String(z).replace('.',',')}
 $('rpViewBtn').onclick=()=>{if(!rp)return;rp.cam=!rp.cam;rpTrackVis();LS.set('rpView',rp.cam?'cam':'all');rpViewSync();
   if(!rp.cam){shownBear=0;if(canRotate)map.setBearing(0);$('rpZoom').textContent='';map.fitBounds(L.latLngBounds(rp.pts.map(p=>[p[0],p[1]])),{paddingTopLeft:[30,30],paddingBottomRight:[30,130]})}
@@ -1461,7 +1470,7 @@ $('updBtn').onclick=async()=>{if(!reg){toast('Обновления работа�
   catch{$('updInfo').textContent='Не удалось проверить. Попробуйте позже.'}};
 
 /* кнопка «Моё место» всегда над нижней панелью */
-{const bottom=document.querySelector('.bottom'),setBH=()=>document.documentElement.style.setProperty('--bh',(innerHeight-bottom.getBoundingClientRect().top)+'px');
+{const bottom=document.querySelector('.bottom'),setBH=()=>{const pageBottom=document.getElementById('map').getBoundingClientRect().bottom;document.documentElement.style.setProperty('--bh',Math.max(0,pageBottom-bottom.getBoundingClientRect().top)+'px')};
   try{new ResizeObserver(setBH).observe(bottom)}catch{}addEventListener('resize',setBH);setBH()}
 /* ---------- Старт ---------- */
 applyTheme();setMode(S.mode);applyUnits();setVoiceBtn();setCompass();
