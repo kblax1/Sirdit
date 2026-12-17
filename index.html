@@ -132,6 +132,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pmeta{color:var(--muted)}
 .phours{display:flex;gap:8px;align-items:baseline;font-size:14px}.phours span:last-child{color:var(--muted)}
 .pline{font-size:14px}
+.ptoggle{text-align:left;padding:2px 0}.ptoggle .chev{color:var(--muted);display:inline-block;transition:transform .15s}.ptoggle.open .chev{transform:rotate(180deg)}
+.pacts .btn svg{margin-right:4px}
 .pacts{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .pacts .btn{flex:none;display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
 .back{align-self:flex-start;color:var(--accent);font-weight:600;padding:4px 0}
@@ -325,7 +327,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <script>
-const VERSION='0.29 бета';
+const VERSION='0.30 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -873,22 +875,24 @@ const ruHours=oh=>oh==='24/7'?'Круглосуточно':oh.replace(/\b(Mo|Tu|
 function renderPlace(p,fromList){const t=p.tags||{},d=hav(here(),p.ll);
   const phone=t.phone||t['contact:phone'],site=t.website||t['contact:website'],oh=t.opening_hours,isFuel=t.amenity==='fuel'||p.kind==='Заправка';
   const gq=encodeURIComponent(p.name+(p.addr?', '+p.addr:'')),gurl=`https://www.google.com/maps/search/?api=1&query=${gq}`;
+  const stt=oh?ohStatus(oh):null;
   $('placeBody').innerHTML=`
     ${fromList?'<button class="back" id="pBack">← К списку</button>':''}
     <h2 class="pname">${esc(p.name)}</h2>
-    <div class="pmeta">${esc([p.kind,fmtDist(d)].filter(Boolean).join(' · '))}</div>
-    ${t.cuisine?`<div class="pline">Кухня: ${esc(cuisineRu(t.cuisine))}</div>`:''}
-    ${oh?(ohStatus(oh)?`<div class="phours">${openBadge(oh)}</div>${weekTable(oh)}`:`<div class="phours"><span>${ruHours(esc(oh))}</span></div>`):p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':(t.amenity||t.shop||t.tourism)?'<div class="note">Часы работы неизвестны, уточните в Google</div>':''}
-    ${p.addr?`<div class="pline">${esc(p.addr)}</div>`:''}
+    <div class="pmeta">${esc([p.kind,cuisineRu(t.cuisine),fmtDist(d)].filter(Boolean).join(' · '))}</div>
+    ${stt?`<button class="phours ptoggle" id="pHours">${openBadge(oh)} <span class="chev">▾</span></button>`:oh?`<div class="phours"><span>${ruHours(esc(oh))}</span></div>`:p.osm&&!p.tags?'<div class="note">Загружаю часы работы…</div>':(t.amenity||t.shop||t.tourism)?'<div class="note">Часы работы неизвестны, уточните в Google</div>':''}
     <div class="pacts">
-      <button class="btn" id="pRoute">Маршрут</button>
+      <button class="btn" id="pRoute"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M12 3l7 18-7-4-7 4z"/></svg>Маршрут</button>
       ${phone?`<a class="btn ghost" href="tel:${esc(phone.replace(/[^\d+]/g,''))}">Позвонить</a>`:''}
       ${site?`<a class="btn ghost" href="${esc(site.startsWith('http')?site:'https://'+site)}" target="_blank" rel="noopener">Сайт</a>`:''}
       ${isFuel?`<a class="btn ghost" href="https://www.gasbuddy.com/gaspricemap?lat=${p.ll[0].toFixed(5)}&lng=${p.ll[1].toFixed(5)}" target="_blank" rel="noopener">$ Цены GasBuddy</a>`:''}
       <a class="btn ghost" href="${gurl}" target="_blank" rel="noopener">★ ${isFuel?'Цены и отзывы':'Отзывы'} в Google</a>
     </div>
+    <div id="pWeek" hidden>${stt?weekTable(oh):''}</div>
+    ${p.addr?`<div class="pline">${esc(p.addr)}</div>`:''}
     ${phone?`<div class="pline">${esc(phone)}</div>`:''}
     <div class="note">${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}</div>`;
+  if(stt)$('pHours').onclick=()=>{const w=$('pWeek');w.hidden=!w.hidden;$('pHours').classList.toggle('open',!w.hidden)};
   $('pRoute').onclick=()=>{closeSheets();routeName=p.name;makeRoute(p.ll)};
   if(fromList)$('pBack').onclick=()=>{openSheet('rsheet',false)}}
 async function openPlace(p,fromList){if(p.geo){const r=await resolveAddr(p);Object.assign(p,r)}curPlace=p;placeLL=p.ll;pinAt(p.ll);setFollow(false);
