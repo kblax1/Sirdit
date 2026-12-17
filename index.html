@@ -55,6 +55,16 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 @keyframes spin{to{transform:rotate(360deg)}}#busyTxt{overflow:hidden;text-overflow:ellipsis}
 #busy .bb{position:absolute;left:0;right:0;bottom:0;height:3px;background:color-mix(in srgb,var(--accent) 15%,transparent)}#busyBar{height:100%;background:var(--accent);width:35%;transition:width .3s}
 #busy:not(.det) #busyBar{animation:slide 1.2s ease-in-out infinite}@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+#zoneFrame{position:absolute;z-index:640;left:22px;right:22px;top:calc(env(safe-area-inset-top,0px) + 24px);bottom:300px;border:2.5px dashed var(--accent);border-radius:10px;
+  box-shadow:0 0 0 2000px rgba(0,0,0,.28);pointer-events:none;display:none}
+#zonePanel{position:absolute;z-index:650;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+  display:none;flex-direction:column;gap:8px;padding:14px;border-radius:18px}
+.zonepick #zoneFrame{display:block}.zonepick #zonePanel{display:flex}.zonepick .top,.zonepick .side,.zonepick .bottom,.zonepick #followBtn,.zonepick #busy{display:none!important}
+.zinfo{font-size:15px;font-weight:600}.zinfo.bad{color:var(--rec)}
+.zname{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:15px;background:var(--panel);color:var(--fg)}
+.zone{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.zone .zn{font-weight:600}.zone .zm{font-size:13px;color:var(--muted)}.zone .zr{display:flex;gap:6px;flex-wrap:wrap}.zone .zr button{font-size:13px;padding:5px 10px;border-radius:999px;background:var(--soft)}
+.zone .zr .del{color:var(--rec)}.zone .zp{height:4px;background:var(--soft);border-radius:2px;overflow:hidden}.zone .zp i{display:block;height:100%;background:var(--accent)}
 #navSetBtn{display:none}.navigating #navSetBtn,.driving #navSetBtn{display:grid}.navigating #tripsBtn,.navigating .navhide{display:none!important}
 .navnote{display:none;font-size:13px;color:var(--accent);background:var(--soft);border-radius:10px;padding:8px 10px}.navigating .navnote{display:block}
 #results{position:absolute;z-index:510;top:calc(env(safe-area-inset-top,0px) + 64px);
@@ -360,12 +370,9 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
     <div class="group"><div class="label">Единицы</div>
       <div class="seg" id="unitSeg"><button data-v="km">км, км/ч</button><button data-v="mi">мили, mph</button></div></div>
     <div class="group"><div class="label">Офлайн-карты</div>
-      <div class="note" id="offlineInfo">Скачайте район, который сейчас на экране, чтобы он открывался без интернета.</div>
-      <div class="row"><span class="note">Детализация до:</span>
-        <div class="seg" id="zoomSeg" style="flex:1"><button data-v="14">Обзор</button><button data-v="15">Город</button><button data-v="16">Улицы</button></div></div>
-      <div class="bar" id="dlBar" hidden><i></i></div>
-      <div class="row"><button class="btn" id="dlBtn">Скачать этот район</button><button class="btn danger" id="clearTiles">Удалить карты</button></div>
-      <div class="note">Вместе с картой скачиваются дороги — по ним маршруты строятся и без интернета.</div>
+      <div class="note">Зона — участок карты, который работает без интернета: сама карта, дороги (маршруты строятся без связи), велодорожки, знаки и названия улиц.</div>
+      <div id="zoneList"></div>
+      <div class="row"><button class="btn" id="zoneNew">＋ Выбрать зону на карте</button><button class="btn danger" id="clearTiles">Удалить все</button></div>
       <div class="label" style="margin-top:8px">Вдоль построенного маршрута</div>
       <div class="seg" id="corrSeg"><button data-v="1">Сохранять карту и дороги</button><button data-v="0">Не сохранять</button></div>
       <div class="note">Чтобы без связи в дороге карта не пустела и маршрут перестраивался. Примерно 2–4 МБ на 10 км.</div>
@@ -413,9 +420,18 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
 <div id="zoomPop"><div class="zt"><span>Стандарт масштаба</span><b class="zv"></b><span><button class="chip2" id="zoomPopX" style="padding:2px 10px">Готово</button></span></div><div class="zr"><button data-zs="-1" aria-label="Дальше">−</button><input type="range" class="zrange" id="zoomAdjP" min="-2" max="1.5" step="0.25" aria-label="Масштаб в поездке"><button data-zs="1" aria-label="Ближе">+</button></div><div class="zt"><span>Дальше</span><span>Ближе</span></div></div>
+<div id="zoneFrame"></div>
+<div id="zonePanel" class="card">
+  <b>Новая офлайн-зона</b>
+  <div class="note">Двигайте и приближайте карту, чтобы нужное место было внутри рамки.</div>
+  <div id="zoneInfo" class="zinfo"></div>
+  <div class="row"><span class="note">Подробность:</span><div class="seg" id="zoneZ" style="flex:1"><button data-v="14">Обзор</button><button data-v="15">Город</button><button data-v="16">Улицы</button><button data-v="17">Всё</button></div></div>
+  <input id="zoneName" class="zname" placeholder="Название зоны" maxlength="40">
+  <div class="row"><button class="btn" id="zoneGo">Скачать</button><button class="btn ghost" id="zoneCancel">Отмена</button></div>
+</div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.55 бета';
+const VERSION='0.56 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1755,38 +1771,87 @@ $('liveZoom').onclick=e=>{e.stopPropagation();zoomAdjUI();zoomPop(!$('zoomPop').
   z.addEventListener('pointerup',e=>{if(moved)e.preventDefault();y0=null});z.addEventListener('click',e=>{if(moved){e.stopImmediatePropagation();moved=false}},true)}
 function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
   seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
-segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();if(S.corr==null)S.corr=1;segBind('corrSeg','corr');segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);segBind('zoomSeg','zmax',estimate);
+segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();if(S.corr==null)S.corr=1;segBind('corrSeg','corr');segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);
 function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
-  b.onclick=()=>{S.style=k;save();renderStyles();applyStyle();estimate()};el.appendChild(b)})}
+  b.onclick=()=>{S.style=k;save();renderStyles();applyStyle()};el.appendChild(b)})}
 function paceNote(){const k=U().k;$('paceNote').textContent=`По ровной дороге около ${Math.round(S.pace*k)} ${U().sp}. Маршрут на велосипеде старается идти по велодорожкам и тихим улицам, время прибытия считается по этому темпу.`}
-$('menuBtn').onclick=()=>{paceNote();renderStyles();estimate();storageInfo();openSheet('settings')};
+$('menuBtn').onclick=()=>{paceNote();renderStyles();renderZones();storageInfo();openSheet('settings')};
 $('navSetBtn').onclick=()=>$('menuBtn').onclick();                       // в поездке: настройки поверх, маршрут продолжается
 
 /* ---------- Офлайн-карты ---------- */
-function tileList(){const b=map.getBounds(),z0=Math.max(8,Math.min(map.getZoom(),S.zmax)-3),z1=Math.min(S.zmax,STYLES[curStyle].max),out=[];
-  for(let z=z0;z<=z1;z++){const n=2**z,xs=x=>Math.floor((x+180)/360*n),ys=y=>{const r=y*Math.PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)};
-    for(let x=xs(b.getWest());x<=xs(b.getEast());x++)for(let y=ys(b.getNorth());y<=ys(b.getSouth());y++)out.push({z,x,y})}return out}
-const MAXT=6000;
-function estimate(){const t=tileList(),mb=(t.length*0.018).toFixed(0);
-  $('offlineInfo').textContent=t.length>MAXT?`Слишком большой район: ${t.length} плиток. Приблизьте карту или выберите меньшую детализацию.`:
-    `Стиль «${STYLES[curStyle].t}», ${t.length} плиток, примерно ${mb<1?'<1':mb} МБ. Скачивается район, который сейчас на экране.`;$('dlBtn').disabled=t.length>MAXT}
-let dlRunning=false,dlBid=0;
-$('dlBtn').onclick=async()=>{if(dlRunning){dlRunning=false;return}const t=tileList();if(t.length>MAXT)return;
-  if(!navigator.onLine){toast('Нужен интернет');return}
+/* ---------- Офлайн-зоны: выбрать рамкой на карте, скачать карту + дороги + слои; список с обновлением и удалением ---------- */
+const ZMIN=10,ZMAXT=12000;let zones=LS.get('zones',[]),zJob=null,zPickZ=null;const zLayer=L.layerGroup();
+const zSave=()=>LS.set('zones',zones.map(z=>({...z})));
+function tXY(z,ll){const n=2**z,r=ll[0]*Math.PI/180;return[Math.floor((ll[1]+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
+function zTiles(bb,zmax,cb){const [s,w,n,e]=bb;let cnt=0;for(let z=ZMIN;z<=zmax;z++){const [x0,y0]=tXY(z,[n,w]),[x1,y1]=tXY(z,[s,e]);
+  if(!cb){cnt+=(x1-x0+1)*(y1-y0+1);continue}for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)cb(z,x,y)}return cnt}
+function zRoadKeys(bb){const [s,w,n,e]=bb,[x0,y0]=rdXY([n,w]),[x1,y1]=rdXY([s,e]),out=[];for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)out.push(x+'/'+y);return out}
+function zKm(bb){return[hav([bb[0],bb[1]],[bb[0],bb[3]])/1000,hav([bb[0],bb[1]],[bb[2],bb[1]])/1000]}
+function zMB(bb,zmax){const [a,b]=zKm(bb);return zTiles(bb,Math.min(zmax,STYLES[curStyle].max))*0.016+a*b*0.06}
+function fmtKm(v){return S.units==='mi'?(v/1.609).toFixed(v<16?1:0)+' ми':v.toFixed(v<10?1:0)+' км'}
+function zFrameBB(){const r=$('zoneFrame').getBoundingClientRect(),m=map.getContainer().getBoundingClientRect(),pts=[[r.left,r.top],[r.right,r.top],[r.left,r.bottom],[r.right,r.bottom]]
+  .map(([x,y])=>map.containerPointToLatLng(L.point(x-m.left,y-m.top)));const la=pts.map(p=>p.lat),lo=pts.map(p=>p.lng);return[Math.min(...la),Math.min(...lo),Math.max(...la),Math.max(...lo)]}
+function zPickInfo(){if(!document.body.classList.contains('zonepick'))return;const bb=zFrameBB(),zm=Math.min(zPickZ,STYLES[curStyle].max),n=zTiles(bb,zm),[a,b]=zKm(bb),mb=zMB(bb,zm),rk=zRoadKeys(bb).length;
+  const bad=n>ZMAXT||rk>500;$('zoneInfo').textContent=bad?`${fmtKm(a)} × ${fmtKm(b)} — слишком большая зона. Приблизьте карту или выберите меньшую подробность.`:
+    `${fmtKm(a)} × ${fmtKm(b)} · примерно ${mb<1?'<1':Math.round(mb)} МБ`;$('zoneInfo').classList.toggle('bad',bad);$('zoneGo').disabled=bad;
+  $('zoneZ').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v===zPickZ))}
+function zDrawAll(){zLayer.clearLayers();zones.forEach(z=>L.rectangle([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{color:'#8d9aa8',weight:2,dashArray:'6 6',fill:false,interactive:false}).addTo(zLayer))}
+function zonePick(on){document.body.classList.toggle('zonepick',on);if(on){closeAll();setFollow&&setFollow(false);zPickZ=+S.zmax>=14?Math.max(16,+S.zmax):16;$('zoneName').value='';
+    if(map.getZoom()>14)map.setZoom(13);zDrawAll();requestAnimationFrame(()=>{$('zoneFrame').style.bottom=($('zonePanel').offsetHeight+24)+'px';zPickInfo()});zLayer.addTo(map);setTimeout(zPickInfo,50);zGuessName()}else{map.removeLayer(zLayer)}}
+async function zGuessName(){if(!navigator.onLine)return;try{const c=map.getCenter(),js=await getJSON(`https://photon.komoot.io/reverse?lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&limit=1`,{},6000,'Ищу название места');
+  const p=js.features&&js.features[0]&&js.features[0].properties;const nm=p&&(p.city||p.town||p.village||p.district||p.county||p.name);if(nm&&!$('zoneName').value)$('zoneName').placeholder=nm}catch{}}
+map.on('moveend',zPickInfo);map.on('zoomend',zPickInfo);
+$('zoneZ').onclick=e=>{const b=e.target.closest('button');if(!b)return;zPickZ=+b.dataset.v;S.zmax=zPickZ;save();zPickInfo()};
+$('zoneNew').onclick=()=>{if(!navigator.onLine){toast('Для скачивания нужен интернет');return}zonePick(true)};
+$('zoneCancel').onclick=()=>zonePick(false);
+$('zoneGo').onclick=()=>{const bb=zFrameBB(),nm=$('zoneName').value.trim()||$('zoneName').placeholder.replace('Название зоны','')||('Зона '+(zones.length+1));
+  const z={id:Date.now(),name:nm,bb,zmax:Math.min(zPickZ,STYLES[curStyle].max),style:curStyle,t:Date.now(),st:'wait',p:0,mb:Math.round(zMB(bb,zPickZ))};
+  zones.push(z);zSave();zonePick(false);toast('Скачиваю «'+nm+'» — можно пользоваться картой, прогресс вверху и в ☰',3500);zRun()};
+/* очередь: по одной зоне за раз */
+async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)return;zJob={z,stop:false};const live=()=>zJob&&!zJob.stop&&navigator.onLine;
   try{await navigator.storage?.persist?.()}catch{}
-  dlRunning=true;$('dlBtn').textContent='Остановить';$('dlBar').hidden=false;let done=0,fail=0;const tpl=STYLES[curStyle].url;dlBid=busyStart('Скачиваю карту района',0);
-  const next=async()=>{while(dlRunning&&t.length){const c=t.shift();try{const r=await fetch(L.Util.template(tpl,{s:'a',...c}),{mode:'cors'});if(!r.ok)fail++}catch{fail++}
-    done++;$('dlBar').firstChild.style.width=(done/(done+t.length)*100)+'%';busySet(dlBid,null,done/(done+t.length))}};
-  await Promise.all([next(),next(),next(),next()]);
-  if(dlRunning){const cells=cellsIn(map.getBounds());if(cells.length<=40){$('dlBtn').textContent='Дорожки и тропы…';busySet(dlBid,'Скачиваю дорожки, знаки, улицы',null);for(const c of cells){if(!dlRunning)break;await loadCell(c,true);await loadSig(c,true);await loadStreets(c,true)}
-    const b=map.getBounds(),[x0,y0]=rdXY([b.getNorth(),b.getWest()]),[x1,y1]=rdXY([b.getSouth(),b.getEast()]);
-    const BB=new Map();for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)BB.set((x>>2)+'/'+(y>>2),[x>>2,y>>2]);
-    if(BB.size<=40){let k=0;for(const [X,Y] of BB.values()){if(!dlRunning)break;$('dlBtn').textContent=`Дороги для маршрутов ${++k}/${BB.size}…`;busySet(dlBid,'Скачиваю дороги района',k/BB.size);await loadBlock13(X,Y,'dl',true)}}ovDrawnKey='';drawOverlay()}}
-  toast(dlRunning?(fail?`Готово, не скачалось: ${fail}`:'Район сохранён для офлайна'):'Загрузка остановлена');
-  dlRunning=false;busyEnd(dlBid);$('dlBtn').textContent='Скачать этот район';$('dlBar').hidden=true;storageInfo()};
+  z.st='dl';zSave();renderZones();const bid=busyStart('Скачиваю зону «'+z.name+'»',0);
+  const tpl=(STYLES[z.style]||STYLES[curStyle]).url,cache=await caches.open('sirdit-tiles').catch(()=>null),tl=[];zTiles(z.bb,z.zmax,(zz,x,y)=>tl.push(L.Util.template(tpl,{s:'a',z:zz,x,y})));
+  const rk=zRoadKeys(z.bb),ix=rdIndex(),rneed=rk.filter(k=>{if(ix['rd2:'+k]&&!z.force){rdTouch('rd2:'+k,null,true);return false}return true}),batches=[];for(let i=0;i<rneed.length;i+=8)batches.push(rneed.slice(i,i+8));
+  const cells=(()=>{const b={getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]};return cellsIn(b)})();
+  const tot=tl.length+batches.length*6+Math.min(cells.length,80)*3;let done=0,fail=0;
+  const upd=()=>{z.p=done/tot;busySet(bid,`Скачиваю зону «${z.name}»`,z.p);if(!(done%25))zRowUpd(z)};
+  try{const next=async()=>{while(tl.length&&live()){const u=tl.shift();try{const key=u.replace(/\/\/[abcd]\./,'//');if(z.force&&cache)await cache.delete(key);
+        if(!(cache&&!z.force&&await cache.match(key))){const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++}}catch{fail++}done++;upd()}};
+    await Promise.all([next(),next(),next(),next()]);
+    for(const bt of batches){if(!live())break;while(opPrio&&live())await sleep(500);if(!(await loadTilesBatch(bt,true)))fail+=bt.length;done+=6;upd()}
+    if(cells.length<=80)for(const c of cells){if(!live())break;await loadCell(c,true);done++;await loadSig(c,true);done++;await loadStreets(c,true);done++;upd()}
+    if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. Нажмите «Докачать», когда появится связь',4500)}
+    else{z.st=fail>tot*0.05?'part':'ok';z.p=1;delete z.force;z.t=Date.now();toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью ('+fail+' ошибок)',3500)}}
+  finally{busyEnd(bid);zSave();zJob=null;renderZones();storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
+function zInOther(z,ll){return zones.some(o=>o!==z&&ll[0]>=o.bb[0]&&ll[0]<=o.bb[2]&&ll[1]>=o.bb[1]&&ll[1]<=o.bb[3])}
+async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(x=>x!==z);zSave();renderZones();
+  const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
+  zTiles(z.bb,z.zmax,(zz,x,y)=>{const n=2**zz,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));if(!zInOther(z,[lat,lon]))dels.push(L.Util.template(tpl,{s:'a',z:zz,x,y}).replace(/\/\/[abcd]\./,'//'))});
+  for(const u of dels){try{await cache.delete(u)}catch{}}
+  const ix=rdIndex();zRoadKeys(z.bb).forEach(k=>{const e=ix['rd2:'+k];if(!e)return;const [x,y]=k.split('/').map(Number),b=rdBB(x,y);if(!zInOther(z,[(b[0]+b[2])/2,(b[1]+b[3])/2]))delete e.p});rdIxSave();
+  await rdPrune();storageInfo();toast('Зона удалена')}
+function zRowUpd(z){const el=document.querySelector(`.zone[data-id="${z.id}"]`);if(!el)return;const p=el.querySelector('.zp i');if(p)p.style.width=Math.round(z.p*100)+'%';
+  const m=el.querySelector('.zm');if(m)m.textContent=zMeta(z)}
+function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'улицы',17:'всё'}[z.zmax]||'',d=new Date(z.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+  const st=z.st==='dl'?'скачивается '+Math.round(z.p*100)+'%':z.st==='wait'?'в очереди':z.st==='part'?'скачана не полностью':z.st==='stop'?'остановлена':'готова · '+d;
+  return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ~${z.mb} МБ · ${st}`}
+function renderZones(){const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
+  zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
+    d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
+      `<button data-a="upd">${z.st==='ok'?'Обновить':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
+    d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
+    d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
+      if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
+      if(a==='stop'&&zJob&&zJob.z===z)zJob.stop=true;
+      if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить')z.force=true;zSave();renderZones();zRun()}
+      if(a==='del'){if(e.target.dataset.sure)zDelete(z);else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
+    el.appendChild(d)})}
+/* незавершённые после перезапуска — продолжить */
+zones.forEach(z=>{if(z.st==='dl')z.st='wait'});setTimeout(()=>{if(navigator.onLine)zRun()},4000);addEventListener('online',()=>setTimeout(zRun,3000));
 $('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
-  delete b.dataset.sure;b.textContent='Удалить карты';await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
+  delete b.dataset.sure;b.textContent='Удалить все';if(zJob)zJob.stop=true;zones=[];zSave();renderZones();await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}rdIx={};ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
 async function storageInfo(){try{const c=await caches.open('sirdit-tiles'),n=(await c.keys()).length,e=await navigator.storage.estimate();
   const ix=rdIndex(),rk=Object.keys(ix),rmb=rk.reduce((s,k)=>s+ix[k].b,0)/1048576;
   $('storageInfo').textContent=`Сохранено плиток: ${n}. Дороги (для маршрутов без интернета и имитации): ${rk.length} участков, ${rmb<0.1?'<0,1':rmb.toFixed(1).replace('.',',')} МБ (скачанные вами и вдоль маршрутов хранятся всегда, остальные — до ${rdMaxMB()} МБ). Всего занято ${(e.usage/1048576).toFixed(0)} МБ из доступных ${(e.quota/1048576/1024).toFixed(1)} ГБ.`;
