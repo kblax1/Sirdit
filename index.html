@@ -65,6 +65,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .sbar{height:12px;border-radius:6px;background:var(--soft);overflow:hidden;display:flex}.sbar i{display:block;height:100%;min-width:2px}
 .sleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}.sleg span{display:flex;align-items:center;gap:5px}.sleg i{width:10px;height:10px;border-radius:3px;display:inline-block}
 #storeSw.bad{color:var(--rec)}
+.xfcode{font:700 40px/1.1 ui-monospace,monospace;letter-spacing:6px;text-align:center;padding:10px 0;color:var(--accent)}
+.xfin{font:700 30px/1.2 ui-monospace,monospace;letter-spacing:6px;text-align:center;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--panel);color:var(--fg)}
+.xfbar{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}.xfbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .zinfo{font-size:14px;font-weight:600;line-height:1.3}.btn:disabled{opacity:.4;filter:grayscale(1)}.zinfo.bad{color:var(--rec)}
 .zname{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:15px;background:var(--panel);color:var(--fg)}
 .zone{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
@@ -373,6 +376,10 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 <div class="shade" id="shade" hidden></div>
 
 <!-- Настройки -->
+<section class="sheet" id="xfer" hidden>
+  <header><h2 id="xfTitle">Перенос данных</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="body" id="xfBody"></div>
+</section>
 <section class="sheet" id="settings" hidden>
   <header><h2>Настройки</h2><button class="sq" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
   <div class="body">
@@ -402,6 +409,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
       <div class="note">Сохраняются по кнопке ★ в карточке маршрута — целиком, работают без сети. А построенные с интернетом маршруты телефон и так запоминает сам, незаметно, чтобы ехать по ним без связи.</div>
       <div id="savedList"></div>
       <div class="row"><button class="btn" id="zoneNew">＋ Выбрать зону на карте</button><button class="btn danger" id="clearTiles">Удалить все</button></div>
+      <div class="row"><button class="btn ghost" id="xfSendBtn">📤 Отправить на другое устройство</button><button class="btn ghost" id="xfRecvBtn">📥 Принять</button></div>
       <div class="label" style="margin-top:8px">Вдоль построенного маршрута</div>
       <div class="seg" id="corrSeg"><button data-v="1">Сохранять карту и дороги</button><button data-v="0">Не сохранять</button></div>
       <div class="note">Чтобы без связи в дороге карта не пустела и маршрут перестраивался. Примерно 2–4 МБ на 10 км.</div>
@@ -469,7 +477,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.77 бета';
+const VERSION='0.78 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -484,7 +492,7 @@ const kv={_p:null,open(){return this._p||(this._p=new Promise((ok,no)=>{const r=
   async tx(st,mode,fn){const d=await this.open();return new Promise((ok,no)=>{const t=d.transaction(st,mode);const r=fn(t.objectStore(st));t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>no(t.error)})},
   async get(st,k){try{return await this.tx(st,'readonly',s=>s.get(k))}catch{return null}},
   all(st){return this.tx(st,'readonly',s=>s.getAll())},put(st,v){return this.tx(st,'readwrite',s=>s.put(v))},del(st,k){return this.tx(st,'readwrite',s=>s.delete(k))},
-  clear(st){return this.tx(st,'readwrite',s=>s.clear())}};
+  clear(st){return this.tx(st,'readwrite',s=>s.clear())},keys(st){return this.tx(st,'readonly',s=>s.getAllKeys())}};
 const db={all:()=>kv.all('tracks'),put:v=>kv.put('tracks',v),del:k=>kv.del('tracks',k)};
 
 /* ---------- Настройки ---------- */
@@ -2027,6 +2035,65 @@ async function zExportRoads(z){const bid=busyStart('Собираю дороги 
     try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Дороги зоны'});return}}catch(e){if(e&&e.name==='AbortError')return}
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fn;document.body.appendChild(a);a.click();a.remove();toast('Файл сохранён в «Загрузки»: '+fn+' ('+fmtMB(blob.size)+')',5000)}
   finally{busyEnd(bid)}}
+/* ---------- Перенос на другое устройство: код из 6 цифр, данные идут напрямую телефон→телефон (WebRTC); интернет нужен только чтобы найти друг друга ---------- */
+let xf=null;
+function loadPeer(){return window.Peer?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';sc.onload=ok;sc.onerror=()=>no(new Error('peerjs'));document.head.appendChild(sc)})}
+const taEnc=v=>{if(v instanceof Float64Array)return{__t:'F64',b:v.slice().buffer};if(v instanceof Int32Array)return{__t:'I32',b:v.slice().buffer};if(v instanceof Float32Array)return{__t:'F32',b:v.slice().buffer};
+  if(Array.isArray(v))return v.map(taEnc);if(v&&typeof v==='object'&&!(v instanceof ArrayBuffer)){const o={};for(const k in v)o[k]=taEnc(v[k]);return o}return v};
+const taDec=v=>{if(v&&v.__t){const b=v.b instanceof ArrayBuffer?v.b:(v.b&&v.b.buffer?v.b.buffer.slice(v.b.byteOffset,v.b.byteOffset+v.b.byteLength):v.b);return v.__t==='F64'?new Float64Array(b):v.__t==='I32'?new Int32Array(b):new Float32Array(b)}
+  if(Array.isArray(v))return v.map(taDec);if(v&&typeof v==='object'&&!(v instanceof ArrayBuffer)&&!ArrayBuffer.isView(v)){const o={};for(const k in v)o[k]=taDec(v[k]);return o}return v};
+function xfUI(html){$('xfBody').innerHTML=html}
+function xfProg(done,tot,t0,label){const f=tot?done/tot:0,sec=(Date.now()-t0)/1000,eta=f>0.02?Math.round(sec*(1-f)/f):null;
+  const b=$('xfBody').querySelector('.xfbar i');if(b)b.style.width=(f*100).toFixed(1)+'%';const t=$('xfBody').querySelector('.xft');
+  if(t)t.textContent=`${label} ${done}/${tot} · ${Math.round(f*100)}%`+(eta!=null?` · ещё ~${eta<60?eta+' с':Math.round(eta/60)+' мин'}`:'')}
+function xfClose(){if(xf){try{xf.conn&&xf.conn.close()}catch{}try{xf.peer&&xf.peer.destroy()}catch{}if(xf.bid)busyEnd(xf.bid);xf=null}keepAwake(!!(nav||driving||rec))}
+async function xfSend(){openSheet('xfer');$('xfTitle').textContent='Отправить на другое устройство';xfUI('<div class="note">Готовлю данные…</div>');xfClose();
+  const cache=await caches.open('sirdit-tiles').catch(()=>null),tiles=cache?(await cache.keys()).map(r=>r.url):[],keys=(await kv.keys('ways').catch(()=>[]))||[];
+  const e=await navigator.storage.estimate().catch(()=>({usage:0})),mine=savedR.filter(x=>x.mine).length;
+  const man={t:'man',tiles:tiles.length,recs:keys.length,zones:zones.map(z=>z.name),routes:mine,mb:Math.round((e.usage||0)/1048576)};
+  if(!tiles.length&&!keys.length){xfUI('<div class="note">Пока нечего отправлять: нет скачанных карт и дорог.</div>');return}
+  try{await loadPeer()}catch{xfUI('<div class="note">Нужен интернет, чтобы устройства нашли друг друга. Подключитесь к Wi-Fi и попробуйте снова.</div>');return}
+  const code=String(Math.floor(100000+Math.random()*900000));xf={code};const peer=new Peer('sirdit-'+code,{debug:0});xf.peer=peer;keepAwake(true);
+  peer.on('error',er=>{if(er&&er.type==='unavailable-id'){xfSend();return}xfUI('<div class="note">Не получилось: '+(er&&er.type||'ошибка связи')+'. Проверьте интернет и попробуйте снова.</div>')});
+  peer.on('open',()=>xfUI(`<div class="note">На другом устройстве: ☰ → «Офлайн-карты» → «📥 Принять» и введите код:</div><div class="xfcode">${code.slice(0,3)} ${code.slice(3)}</div>
+    <div class="note">Отправится: карта ${tiles.length} плиток, дороги и слои ${keys.length} участков${zones.length?', зоны: '+zones.map(z=>z.name).join(', '):''}${mine?', маршрутов ★ '+mine:''}. Всего около ${man.mb} МБ.<br>Оба устройства — в интернете (лучше одна сеть Wi-Fi), экраны не выключайте.</div>`));
+  peer.on('connection',conn=>{if(xf.conn){conn.close();return}xf.conn=conn;
+    conn.on('open',()=>{conn.send(man);xfUI('<div class="note">Подключено. Ждём, когда на другом устройстве нажмут «Принять»…</div>')});
+    conn.on('close',()=>{if(xf&&!xf.done)xfUI('<div class="note">Соединение прервано. Можно начать заново — уже перенесённое останется на другом устройстве.</div>')});
+    conn.on('data',async d=>{if(!d||d.t!=='go')return;const t0=Date.now(),tot=tiles.length+keys.length+1;let done=0;xf.bid=busyStart('Отправляю на другое устройство',0);
+      xfUI('<div class="xft note"></div><div class="xfbar"><i></i></div><div class="note">Не закрывайте приложение и не выключайте экран.</div>');
+      const wait=async()=>{const dc=conn.dataChannel;while(xf&&((dc&&dc.bufferedAmount>4e6)||(conn.bufferSize||0)>40))await sleep(25)};
+      const tick=()=>{done++;if(!(done%25)){xfProg(done,tot,t0,'Отправлено');busySet(xf&&xf.bid,null,done/tot)}};
+      try{for(const k of keys){if(!xf)return;const r=await kv.get('ways',k);if(r){await wait();conn.send({t:'rec',r:taEnc(r)})}tick()}
+        for(const u of tiles){if(!xf)return;const r=await cache.match(u);if(r){const b=await r.arrayBuffer();await wait();conn.send({t:'tile',k:u,b,ct:r.headers.get('content-type')||'image/png'})}tick()}
+        await wait();conn.send({t:'meta',zones,savedR:savedR,rdIndex:rdIndex()});done++;
+        conn.send({t:'end'});xf.done=true;xfProg(tot,tot,t0,'Отправлено');xfUI('<div class="note">Готово ✓ Всё отправлено. На другом устройстве появится сообщение об окончании.</div>');setTimeout(xfClose,4000)}
+      catch(er){xfUI('<div class="note">Перенос прервался: '+(er&&er.message||er)+'</div>')}})})}
+function xfRecv(){openSheet('xfer');$('xfTitle').textContent='Принять с другого устройства';xfClose();
+  xfUI(`<div class="note">На первом устройстве: ☰ → «Офлайн-карты» → «📤 Отправить». Введите код, который там появится:</div>
+    <input class="xfin" id="xfCode" inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="off"><div class="row"><button class="btn" id="xfGo">Подключиться</button></div>`);
+  $('xfGo').onclick=async()=>{const code=$('xfCode').value.replace(/\D/g,'');if(code.length!==6){toast('Нужно 6 цифр');return}
+    xfUI('<div class="note">Подключаюсь…</div>');try{await loadPeer()}catch{xfUI('<div class="note">Нужен интернет, чтобы устройства нашли друг друга.</div>');return}
+    xf={};const peer=new Peer({debug:0});xf.peer=peer;keepAwake(true);
+    peer.on('error',er=>xfUI('<div class="note">'+(er&&er.type==='peer-unavailable'?'Код не найден. Проверьте цифры и что на первом устройстве открыт экран с кодом.':'Ошибка связи: '+(er&&er.type||''))+'</div>'));
+    peer.on('open',()=>{const conn=peer.connect('sirdit-'+code,{reliable:true,serialization:'binary'});xf.conn=conn;let man=null,t0=0,got=0,tot=1,cache=null;
+      conn.on('close',()=>{if(xf&&!xf.done)xfUI('<div class="note">Соединение прервано. Уже полученное сохранено — можно начать заново.</div>')});
+      conn.on('data',async d=>{if(!d)return;
+        if(d.t==='man'){man=d;xfUI(`<div class="note">Получить с другого устройства: карта ${d.tiles} плиток, дороги и слои ${d.recs} участков${d.zones.length?', зоны: '+d.zones.join(', '):''}${d.routes?', маршрутов ★ '+d.routes:''}. Около ${d.mb} МБ.</div>
+          <div class="note">Уже имеющееся здесь не пропадёт — добавится к нему.</div><div class="row"><button class="btn" id="xfOk">Принять</button><button class="btn ghost" id="xfNo">Отмена</button></div>`);
+          $('xfOk').onclick=async()=>{cache=await caches.open('sirdit-tiles').catch(()=>null);tot=d.tiles+d.recs+1;t0=Date.now();xf.bid=busyStart('Принимаю с другого устройства',0);
+            xfUI('<div class="xft note"></div><div class="xfbar"><i></i></div><div class="note">Не закрывайте приложение и не выключайте экран.</div>');conn.send({t:'go'})};
+          $('xfNo').onclick=()=>{xfClose();closeAll()};return}
+        const tick=()=>{got++;if(!(got%25)){xfProg(got,tot,t0,'Получено');busySet(xf&&xf.bid,null,got/tot)}};
+        if(d.t==='rec'){try{await kv.put('ways',taDec(d.r))}catch{}tick();return}
+        if(d.t==='tile'){try{const b=d.b instanceof ArrayBuffer?d.b:d.b.buffer;if(cache)await cache.put(d.k,new Response(b,{headers:{'content-type':d.ct,'content-length':String(b.byteLength)}}))}catch{}tick();return}
+        if(d.t==='meta'){const ix=rdIndex();for(const k in d.rdIndex||{}){const o=ix[k],n=d.rdIndex[k];ix[k]={t:Math.max(o?o.t:0,n.t||0),b:n.b||(o&&o.b)||0,...((n.p||(o&&o.p))?{p:1}:{})}}rdIxSave();
+          for(const z of d.zones||[])if(!zones.some(x=>x.id===z.id))zones.push({...z,st:z.st==='dl'||z.st==='wait'?'part':z.st});zSave();
+          for(const r of d.savedR||[])if(!savedR.some(x=>x.id===r.id))savedR.push(r);LS.set('savedRoutes',savedR);got++;return}
+        if(d.t==='end'){xf.done=true;xfProg(tot,tot,t0,'Получено');busyEnd(xf.bid);xf.bid=0;G.nodes.clear();G.tiles.clear();ovDrawnKey='';try{drawOverlay()}catch{}
+          xfUI(`<div class="note">Готово ✓ Получено ${got} записей. Зоны и маршруты — в ☰ → «Офлайн-карты». Можно проверить без интернета.</div>`);renderZones();storageInfo();
+          try{conn.send({t:'thanks'})}catch{}setTimeout(xfClose,3000)}})})}}
+$('xfSendBtn').onclick=()=>xfSend();$('xfRecvBtn').onclick=()=>xfRecv();
 function zInOther(z,ll){return zones.some(o=>o!==z&&ll[0]>=o.bb[0]&&ll[0]<=o.bb[2]&&ll[1]>=o.bb[1]&&ll[1]<=o.bb[3])}
 async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(x=>x!==z);zSave();renderZones();
   const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
