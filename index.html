@@ -477,7 +477,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.79 бета';
+const VERSION='0.80 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -665,7 +665,7 @@ function enterDrive(){if(driving)return;driving=true;rawEv('driveOn',S.mode);cle
   $('driveMode').textContent={car:'На машине',foot:'Пешком',bike:'На велосипеде'}[S.mode];
   keepAwake(true);setFollow(true);orient(S.mode==='foot');curZoomBand=null;
   if(headUp&&heading!=null)rotateTo(-heading,true);if(last)placeMap(last.ll,lastKmh,false);setCompass()}
-function exitDrive(){if(!driving)return;driving=false;if(rec&&!nav&&!rec.manual)stopRec(rec.name);document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);rawEv('driveOff');
+function exitDrive(){if(!driving)return;driving=false;setTimeout(()=>{try{refreshSigns()}catch{}},50);if(rec&&!nav&&!rec.manual)stopRec(rec.name);document.body.classList.remove('driving');if(!rec&&!nav)keepAwake(false);orient(false);rawEv('driveOff');
   shownBear=0;if(canRotate)map.setBearing(0);setArrow();setCompass();curZoomBand=null;if(last&&follow)placeMap(last.ll,lastKmh,false)}
 $('driveBtn').onclick=()=>{if(!last){toast('Жду сигнал GPS…')}enterDrive()};
 $('driveExit').onclick=exitDrive;
@@ -1437,7 +1437,7 @@ let passLine=null;
 /* пройденный путь — бледная линия, остаётся и после перестроения маршрута */
 function passDraw(st){const P=st.path||[];if(P.length<2){if(passLine){map.removeLayer(passLine);passLine=null}return}
   if(!passLine)passLine=L.polyline(P,{color:'#7b8794',weight:6,opacity:.6,interactive:false}).addTo(map);else passLine.setLatLngs(P)}
-function endNav(){if(passLine){map.removeLayer(passLine);passLine=null}if(rec&&nav)rec.navEnd=Math.round((Date.now()-rec.start)/1000);nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
+function endNav(){setTimeout(()=>{try{refreshSigns()}catch{}},50);if(passLine){map.removeLayer(passLine);passLine=null}if(rec&&nav)rec.navEnd=Math.round((Date.now()-rec.start)/1000);nav=null;document.body.classList.remove('navigating');exitDrive();if(!rec)keepAwake(false);try{speechSynthesis.cancel()}catch{}
   if(routeData)showRoutePanel()}
 $('navEnd').onclick=()=>finishNav(false);
 function finishNav(arrived){if(!nav)return;rawEv('navEnd',arrived?'arrived':'stopped');if(sim)sim.finishing=true;const st=nav.stat,dest=nav.dest,now=Date.now(),recP=rec?stopRec(st.name):Promise.resolve(null);endNav();
@@ -1896,11 +1896,19 @@ async function loadSig(key,force){if(sigCells.has(key)&&!force)return true;if(si
   const js=await overpassBg(`[out:json][timeout:30];node["highway"~"^(traffic_signals|stop|give_way)$"](${bb});out;`);sigLoading.delete(key);if(!js)return false;
   const d=dedupeSig(js.elements.map(e=>[Math.round(e.lat*1e5)/1e5,Math.round(e.lon*1e5)/1e5,{traffic_signals:'t',stop:'s',give_way:'g'}[e.tags.highway]]).filter(p=>p[2]));
   sigCells.set(key,d);await kv.put('ways',{id:'sig:'+key,d,t:Date.now()});return true}
-function sigWanted(){return map.getZoom()>=SIG_ZOOM&&S.mode!=='foot'}
+function sigWanted(){return S.mode!=='foot'&&!!(nav||driving||sim)&&map.getZoom()>=15}     // только в поездке
+/* в поездке — только нужные: по маршруту на вашем пути впереди (знак стоит на вашей дороге, ≤7 м от линии), без маршрута — в 250 м вокруг */
+function sigFilter(pts){const me=last&&last.ll;if(!me)return [];
+  if(nav&&routeData&&routeData.coords){const c=routeData.coords;let k=0,bd=1e18;for(let i=0;i<c.length;i++){const d=(c[i][0]-me[0])**2+(c[i][1]-me[1])**2;if(d<bd){bd=d;k=i}}
+    const a=Math.max(0,k-2);let j=k,acc=0;while(j<c.length-1&&acc<1500){acc+=hav(c[j],c[j+1]);j++}
+    const kc=Math.cos(me[0]*Math.PI/180);
+    return pts.filter(p=>{for(let i=a;i<j;i++){const ax=(c[i][1]-p[1])*kc,ay=c[i][0]-p[0],dx=(c[i+1][1]-c[i][1])*kc,dy=c[i+1][0]-c[i][0],L2=dx*dx+dy*dy;
+      let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));if(Math.hypot(ax+t*dx,ay+t*dy)*111000<=7)return true}return false})}
+  return pts.filter(p=>hav(me,[p[0],p[1]])<250)}
 function drawSigns(){
   if(!sigWanted()){if(sigShown.size){sigLayer.clearLayers();sigShown.clear()}return}
-  const b=map.getBounds().pad(0.15),c=map.getCenter(),k=Math.cos(c.lat*Math.PI/180),pts=[];
-  cellsIn(map.getBounds()).forEach(key=>{const d=sigCells.get(key);if(d)d.forEach(p=>{if(b.contains([p[0],p[1]]))pts.push(p)})});
+  const b=map.getBounds().pad(0.15),c=map.getCenter(),k=Math.cos(c.lat*Math.PI/180);let pts=[];
+  cellsIn(map.getBounds()).forEach(key=>{const d=sigCells.get(key);if(d)d.forEach(p=>{if(b.contains([p[0],p[1]]))pts.push(p)})});pts=sigFilter(pts);
   pts.sort((p,q)=>((p[0]-c.lat)**2+((p[1]-c.lng)*k)**2)-((q[0]-c.lat)**2+((q[1]-c.lng)*k)**2));
   const want=new Set(pts.slice(0,SIG_MAX).map(p=>p.join()));
   for(const [id,m] of sigShown)if(!want.has(id)){sigLayer.removeLayer(m);sigShown.delete(id)}       // убрать ушедшие
