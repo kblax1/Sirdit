@@ -477,7 +477,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.81 бета';
+const VERSION='0.82 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -496,7 +496,7 @@ const kv={_p:null,open(){return this._p||(this._p=new Promise((ok,no)=>{const r=
 const db={all:()=>kv.all('tracks'),put:v=>kv.put('tracks',v),del:k=>kv.del('tracks',k)};
 
 /* ---------- Настройки ---------- */
-const S=Object.assign({theme:'auto',style:'auto',units:'km',mode:'bike',zmax:15,pace:14,zoomAdj:0,profile:'auto',rdMB:25,avoid:{car:{},bike:{},foot:{}}},LS.get('settings',{}));
+const S=Object.assign({theme:'auto',style:'auto',units:(()=>{try{const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';return /^America\/(New_York|Detroit|Kentucky|Indiana|Chicago|Menominee|North_Dakota|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak)|^Pacific\/Honolulu|^US\//.test(tz)||/-US$/.test(navigator.language||'')?'mi':'km'}catch{return 'km'}})(),mode:'bike',zmax:15,pace:14,zoomAdj:0,profile:'auto',rdMB:25,avoid:{car:{},bike:{},foot:{}}},LS.get('settings',{}));
 if(![13,17,21].includes(S.pace))S.pace=13;
 if(!S.avoid||typeof S.avoid!=='object')S.avoid={};['car','bike','foot'].forEach(k=>S.avoid[k]=S.avoid[k]||{});
 const save=()=>LS.set('settings',S);
@@ -581,7 +581,10 @@ $('followBtn').onclick=recenter;$('recenterBtn').onclick=recenter;
 map.on('dragstart',()=>setFollow(false));map.on('zoomstart',e=>{if(driving&&touchZoom)setFollow(false)});
 let touchZoom=false;document.getElementById('map').addEventListener('touchstart',e=>{touchZoom=e.touches.length>1;if(touchZoom&&driving)setFollow(false)},{passive:true});document.getElementById('map').addEventListener('touchend',()=>{touchZoom=false;scheduleBack()},{passive:true});
 function hav(a,b){const R=6371000,r=Math.PI/180,x=Math.sin((b[0]-a[0])*r/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin((b[1]-a[1])*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
-function onPos(p,fromSim){if(rec&&rec.raw&&!fromSim)rawFix(p);if(sim&&!fromSim)return;
+/* единицы по стране: в США — мили, в других — км (пока вы не выбрали сами) */
+function unitsByPlace(ll){if(S.unitsUser||unitsByPlace.done)return;unitsByPlace.done=1;const [a,o]=ll;
+  const us=(a>24.4&&a<49.5&&o>-125&&o<-66.9)||(a>51&&a<71.5&&o>-170&&o<-129.9)||(a>18.8&&a<22.3&&o>-160.3&&o<-154.7);const u=us?'mi':'km';if(S.units!==u){S.units=u;save();applyUnits()}}
+function onPos(p,fromSim){if(!fromSim&&p&&p.coords)unitsByPlace([p.coords.latitude,p.coords.longitude]);if(rec&&rec.raw&&!fromSim)rawFix(p);if(sim&&!fromSim)return;
   const ll=[p.coords.latitude,p.coords.longitude],acc=p.coords.accuracy,t=p.timestamp;
   let v=p.coords.speed;if((v==null||isNaN(v))&&last){const dt=(t-last.t)/1000;v=dt>0?hav(last.ll,ll)/dt:0}
   const kmh=Math.max(0,(v||0)*3.6);lastKmh=kmh;
@@ -950,7 +953,7 @@ function fromOverpass(e,fallback){const t=e.tags||{},ll=e.lat!=null?[e.lat,e.lon
     tags:t,osm:{type:e.type,id:e.id}}}
 /* ---------- Умный поиск: рядом с вами, адреса по номеру дома, без мусора ---------- */
 const JUNK=/^(postcode|postal_code|forest|wood|allotments|farmland|meadow|grassland|scrub|administrative|boundary|census|political|heath|wetland|landuse|unclassified|track|path|footway|service|cycleway|bridleway|river|stream|ditch|drain|canal)$/;
-function fromPhoton(f){const p=f.properties,isHouse=p.type==='house'||(!p.name&&p.housenumber);
+function fromPhoton(f){const p=f.properties,isHouse=!p.name&&!!p.housenumber||(p.osm_key==='place'&&p.osm_value==='house');   // у места с названием — название, а не адрес
   const street=p.street||(p.type==='street'?p.name:'');
   return{ll:[f.geometry.coordinates[1],f.geometry.coordinates[0]],
     name:isHouse?[p.housenumber,p.street].filter(Boolean).join(' '):(p.name||[p.housenumber,p.street].filter(Boolean).join(' ')||'Место'),
@@ -974,8 +977,9 @@ async function addrPrefix(q){const m=q.match(/^(\d{1,6})[a-z]?\s*(.*)$/i);if(!m|
 /* полный адрес по Enter — база адресов США (TIGER) через Nominatim: там есть номера, которых нет на карте */
 async function nominatimAddr(q){const ll=here(),bb=bboxAround(ll,60);
   const js=await getJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&viewbox=${bb[0]},${bb[3]},${bb[2]},${bb[1]}&bounded=1&q=${encodeURIComponent(q)}`,{},12000);
-  return js.map(r=>{const a=r.address||{};return{ll:[+r.lat,+r.lon],name:a.house_number&&a.road?a.house_number+' '+a.road:(r.name||(r.display_name||'').split(',')[0]),
-    kind:a.house_number?'Адрес':kindOf(r.type,r.category),addr:[a.city||a.town||a.village||a.county,a.state].filter(Boolean).join(', '),osm:{type:r.osm_type,id:r.osm_id}}})}
+  return js.map(r=>{const a=r.address||{},named=!!r.name&&r.category!=='place'&&r.category!=='building',hn=a.house_number&&a.road?a.house_number+' '+a.road:'';
+    return{ll:[+r.lat,+r.lon],name:named?r.name:(hn||r.name||(r.display_name||'').split(',')[0]),
+    kind:named?kindOf(r.type,r.category):a.house_number?'Адрес':kindOf(r.type,r.category),addr:[named?hn:'',a.city||a.town||a.village||a.county,a.state].filter(Boolean).join(', '),osm:{type:r.osm_type,id:r.osm_id}}})}
 function mergeNear(lists){const me=here(),out=[];
   for(const p of lists.flat()){if(!p)continue;p.d=hav(me,p.ll);
     if(!out.some(q=>q.name.toLowerCase()===p.name.toLowerCase()&&hav(q.ll,p.ll)<120))out.push(p)}
@@ -1942,7 +1946,7 @@ $('liveZoom').onclick=e=>{e.stopPropagation();zoomAdjUI();zoomPop(!$('zoomPop').
   z.addEventListener('pointerup',e=>{if(moved)e.preventDefault();y0=null});z.addEventListener('click',e=>{if(moved){e.stopImmediatePropagation();moved=false}},true)}
 function segBind(id,key,after){const seg=$(id);const sync=()=>seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==String(S[key])));
   seg.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;save();sync();after&&after()};sync()}
-segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();holdSlider($('zoomAdjR'));if(S.corr==null)S.corr=1;segBind('corrSeg','corr');segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',applyUnits);
+segBind('themeSeg','theme',applyTheme);segBind('rdSeg','rdMB',()=>{rdPrune().then(storageInfo)});segBind('profileSeg','profile',()=>{if(routeData&&!$('routePanel').hidden)routeWarnings();if(nav){navProfSetup('keep');if(nav.along!=null)navProfUpdate(nav.along)}});zoomAdjUI();holdSlider($('zoomAdjR'));if(S.corr==null)S.corr=1;segBind('corrSeg','corr');segBind('paceSeg','pace',()=>{paceNote();if(routeTo&&S.mode==='bike')makeRoute(routeTo,{keepNav:!!nav})});segBind('unitSeg','units',()=>{S.unitsUser=1;save();applyUnits()});
 function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(STYLES).forEach(([k,s])=>{const b=document.createElement('button');
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
   b.onclick=()=>{S.style=k;save();renderStyles();applyStyle()};el.appendChild(b)})}
