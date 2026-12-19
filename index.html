@@ -487,7 +487,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.86 бета';
+const VERSION='0.87 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -2432,9 +2432,10 @@ async function hzLoad(force){if(HZ.busy)return;if(!HZ.d){try{const r=await kv.ge
   HZ.busy=true;try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);const r=await fetch(HZ_URL+'?t='+Math.floor(Date.now()/300000),{signal:ac.signal});clearTimeout(tm);
     if(!r.ok)throw 0;const d=await r.json();if(!d||!d.lcs)throw 0;HZ.d=d;HZ.t=Date.now();HZ.items=null;kv.put('ways',{id:'hz',d,t:HZ.t}).catch(()=>{});hzDraw();
     if(routeData&&!nav)try{showRoutePanel()}catch{}}catch{}finally{HZ.busy=false}}
-function hzDraw(){hzLayer.clearLayers();if(!HZ.d||map.getZoom()<9){return}if(!map.hasLayer(hzLayer))hzLayer.addTo(map);
+function hzDraw(){hzLayer.clearLayers();HZ.drawnFor=routeData;HZ.drawnT=HZ.t;if(!HZ.d||!routeData)return;if(!map.hasLayer(hzLayer))hzLayer.addTo(map);   // только то, что на маршруте
+  const onR=new Set(hzOnRoute(routeData).map(o=>o.x));if(!onR.size)return;
   const b=map.getBounds().pad(0.2),now=Date.now()/1000,old=Date.now()-HZ.t>3*3600000,groups=new Map();
-  for(const x of hzItems()){if(!b.contains(x.a)&&!b.contains(x.b))continue;if(x.k==='lcs'&&!hzActive(x,now,now+12*3600))continue;
+  for(const x of onR){
     const full=x.k==='lcs'&&x.typ==='Full',soon=x.k==='lcs'&&x.s>now;
     if(full&&(x.a[0]!==x.b[0]||x.a[1]!==x.b[1]))L.polyline([x.a,x.b],{color:'#e53935',weight:6,opacity:soon?0.35:0.8,dashArray:'8 8',interactive:false}).addTo(hzLayer);
     const key=Math.round(x.a[0]*2500)+'/'+Math.round(x.a[1]*2000);let g=groups.get(key);if(!g){if(groups.size>=300)continue;groups.set(key,g={a:x.a,l:[]})}g.l.push({x,full,soon})}
@@ -2442,7 +2443,7 @@ function hzDraw(){hzLayer.clearLayers();if(!HZ.d||map.getZoom()<9){return}if(!ma
     const ic=top.x.k==='chp'?'⚠':top.full?'⛔':'🚧',seen=new Set(),txt=g.l.map(o=>hzText(o.x)).filter(t=>!seen.has(t)&&seen.add(t));
     L.marker(g.a,{icon:L.divIcon({className:'hzm'+(allSoon||old?' soon':'')+(top.x.k==='chp'?' chp':top.full?' full':''),html:ic+(txt.length>1?'<i>'+txt.length+'</i>':''),iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:400})
       .bindPopup(txt.slice(0,6).join('<hr>')+(txt.length>6?'<br><small>и ещё '+(txt.length-6)+'</small>':'')+(old?'<br><small>Данные от '+new Date(HZ.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+' — нет свежих</small>':''),{maxWidth:250,maxHeight:300}).addTo(hzLayer)}}
-map.on('moveend zoomend',()=>{clearTimeout(hzDraw.t);hzDraw.t=setTimeout(hzDraw,250)});
+setInterval(()=>{if(HZ.drawnFor!==routeData||HZ.drawnT!==HZ.t)hzDraw()},1500);   // маршрут построен, перестроен или убран — значки следом
 /* что из этого на маршруте: расстояние до линии маршрута ≤ 50 м */
 function hzNearLine(coords,p,lim=50){const k0=Math.cos(p[0]*Math.PI/180);let best=Infinity,at=0,acc=0;
   for(let i=0;i+1<coords.length;i++){const A=coords[i],B=coords[i+1];const ax=(A[1]-p[1])*k0,ay=A[0]-p[0],bx=(B[1]-p[1])*k0,by=B[0]-p[0];
