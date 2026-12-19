@@ -420,7 +420,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
       <div class="note" id="storageInfo"></div>
     </div>
     <div class="group"><div class="label">Обновление приложения</div>
-      <div class="note" id="updInfo">Обновления скачиваются только когда вы нажмёте кнопку.</div>
+      <div class="note" id="updInfo"></div>
       <div class="row"><button class="btn ghost" id="updBtn">Проверить обновления</button></div></div>
     <div class="note">Карты © участники OpenStreetMap, HOT, OSM France, CyclOSM, OpenTopoMap. Маршруты: FOSSGIS Valhalla и OSRM. Поиск: Photon, Overpass. Оценки — по ссылке в Google Maps. Версия <span id="ver"></span></div>
   </div>
@@ -478,7 +478,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.83 бета';
+const VERSION='0.84 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1952,7 +1952,7 @@ function renderStyles(){const el=$('styleList');el.innerHTML='';Object.entries(S
   b.className=S.style===k?'on':'';b.innerHTML=`<b></b><small></small>`;b.firstChild.textContent=s.t;b.lastChild.textContent=s.d;
   b.onclick=()=>{S.style=k;save();renderStyles();applyStyle()};el.appendChild(b)})}
 function paceNote(){const k=U().k;$('paceNote').textContent=`По ровной дороге около ${Math.round(S.pace*k)} ${U().sp}. Маршрут на велосипеде старается идти по велодорожкам и тихим улицам, время прибытия считается по этому темпу.`}
-$('menuBtn').onclick=()=>{paceNote();renderStyles();renderZones();storageInfo();openSheet('settings')};
+$('menuBtn').onclick=()=>{paceNote();renderStyles();renderZones();storageInfo();if(!updBid&&!(reg&&reg.waiting))updMsg('Сейчас: '+VERSION+'. Обновления — только когда нажмёте кнопку.');openSheet('settings')};
 $('navSetBtn').onclick=()=>$('menuBtn').onclick();                       // в поездке: настройки поверх, маршрут продолжается
 
 /* ---------- Офлайн-карты ---------- */
@@ -1991,7 +1991,7 @@ $('zoneGo').onclick=()=>{const bb=zFrameBB(),nm=$('zoneName').value.trim()||$('z
   zones.push(z);zSave();zonePick(false);toast('Скачиваю «'+nm+'» — можно пользоваться картой, прогресс вверху и в ☰',3500);zRun()};
 /* очередь: по одной зоне за раз */
 /* одновременно: дороги (2 потока, к разным серверам) и карта (6 потоков); подробная карта для куска добавляется, как только пришли его дороги */
-async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)return;zJob={z,stop:false};const live=()=>zJob&&!zJob.stop&&navigator.onLine;
+async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)return;const job={z,stop:false,ac:new AbortController()};zJob=job;const live=()=>zJob===job&&!job.stop&&navigator.onLine;
   try{await navigator.storage?.persist?.()}catch{}
   z.st='dl';z.bytes=0;z.roadFail=0;zSave();renderZones();const bid=busyStart('Скачиваю зону «'+z.name+'»',0);let fail=0;const t0=Date.now();
   const tpl=(STYLES[z.style]||STYLES[curStyle]).url,cache=await caches.open('sirdit-tiles').catch(()=>null);
@@ -2029,7 +2029,7 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       const [zz,x,y]=k.split('/').map(Number),u=L.Util.template(tpl,{s:'abc'[(x+y)%3],z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
       try{if(z.force&&cache){const ru=u+'?r='+z.t,r=await fetch(ru,{mode:'cors'});                       // «Обновить»: старая плитка заменяется только когда новая уже скачалась
         if(r.ok){await cache.put(key,r.clone());cache.delete(tKey(ru)).catch(()=>{});const nb=+r.headers.get('content-length')||12000;z.bytes=(z.bytes||0)+nb;netB+=nb}else fail++;if(!(++tDone%15))upd();continue}
-      const hit=cache&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else{if(!navigator.serviceWorker?.controller&&cache)await cache.put(key,r.clone());const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
+      const hit=cache&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors',signal:job.ac.signal});if(!r.ok)fail++;else{if(!navigator.serviceWorker?.controller&&cache)await cache.put(key,r.clone());const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
       if(!(++tDone%15))upd()}};
   const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]}),cq=cells.length<=120?[...cells]:[];
   const cqN=cq.length;
@@ -2039,10 +2039,11 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
     if(live()&&nB)toast('Дороги зоны «'+z.name+'» готовы — маршруты без интернета уже работают',3500);
     while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++;upd()}};   // велодорожки, знаки, улицы — параллельно
   try{upd();await Promise.all([roadW(0),roadW(1),roadW(2),...[0,1,2,3,4,5].map(tileW),layerW()]);
-    if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
+    if(zJob&&zJob!==job&&zJob.z===z)return;          // эту зону уже качает новая загрузка
+    if(job.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
     else{z.st=fail>3+seen.size*0.03||z.roadFail?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
       toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью'+(z.roadFail?' (не хватает '+z.roadFail+' кусков дорог — сервер не ответил)':'')+' — нажмите «Докачать»',5000)}}
-  finally{document.removeEventListener('visibilitychange',onHide);busyEnd(bid);zSave();zJob=null;renderZones();try{fitNative()}catch{}storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
+  finally{document.removeEventListener('visibilitychange',onHide);busyEnd(bid);const mine=!(zJob&&zJob!==job&&zJob.z===z);if(job.stop&&mine)z.st='stop';zSave();if(zJob===job)zJob=null;renderZones();try{fitNative()}catch{}storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
 /* кусок дорог (z12 ≈ 10×7 км или z13 ≈ 5×4 км); уже скачанный — пропускаем. Возвращает список участков или null */
 /* ---------- Карта зоны фоном (Chrome Android): Chrome качает сам, экран можно выключить, прогресс — в уведомлении ---------- */
 const BG_OK=!!(self.BackgroundFetchManager&&navigator.serviceWorker);if(S.bgMap==null)S.bgMap=1;
@@ -2144,7 +2145,7 @@ $('xfSendBtn').onclick=()=>xfSend();$('xfRecvBtn').onclick=()=>xfRecv();
 async function bgStop(z){try{const reg=await navigator.serviceWorker.ready,ids=await reg.backgroundFetch.getIds();for(const id of ids)if(id.startsWith('zone-'+z.id+'-')){const r=await reg.backgroundFetch.get(id);r&&await r.abort()}
   const q=await kv.get('ways','bgq:'+z.id);if(q)await kv.put('ways',{...q,urls:[]})}catch{}z.mapBg='stop';zSave();renderZones()}
 function zInOther(z,ll){return zones.some(o=>o!==z&&ll[0]>=o.bb[0]&&ll[0]<=o.bb[2]&&ll[1]>=o.bb[1]&&ll[1]<=o.bb[3])}
-async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(x=>x!==z);zSave();renderZones();
+async function zDelete(z){if(zJob&&zJob.z===z){zJob.stop=true;try{zJob.ac.abort()}catch{}zJob=null}zones=zones.filter(x=>x!==z);zSave();renderZones();
   const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
   zTiles(z.bb,z.zmax,(zz,x,y)=>{const n=2**zz,lon=(x+0.5)/n*360-180,k=Math.PI-2*Math.PI*(y+0.5)/n,lat=180/Math.PI*Math.atan(Math.sinh(k));if(!zInOther(z,[lat,lon]))dels.push(L.Util.template(tpl,{s:'a',z:zz,x,y}).replace(/\/\/[abcd]\./,'//'))});
   for(const u of dels){try{await cache.delete(u)}catch{}}
@@ -2333,7 +2334,8 @@ function renderZones(){renderSaved();{const br=$('bgRow');if(br){br.innerHTML=BG
     d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(d.querySelector('.zs'))d.querySelector('.zs').textContent=z.sp||'Скорость: измеряю…';if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
     d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
-      if(a==='stop'){if(zJob&&zJob.z===z)zJob.stop=true;if(z.mapBg==='run')bgStop(z)}
+      if(a==='stop'){if(zJob&&zJob.z===z){const j=zJob;j.stop=true;try{j.ac.abort()}catch{}zJob=null;[...busyM.keys()].forEach(k=>{const b=busyM.get(k),l=b&&(b.label||b.t||String(b));if(/зон|Дорог|тропы|Слои|Связь|Знаки|Улицы/i.test(l||''))busyEnd(k)})}   // сразу: старые запросы доработают и будут проигнорированы
+        if(z.mapBg==='run')bgStop(z);z.st='stop';zSave();renderZones();toast('Остановлено',1500);setTimeout(()=>zRun(),300)}
       if(a==='dev'){zExportRoads(z);return}
       if(a==='fill'){if(!navigator.onLine){toast('Нужен интернет');return}if(z.mapBg==='stop')delete z.mapBg;z.st='wait';delete z.force;zSave();renderZones();zRun();return}
       if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить всё заново'){if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Скачать заново? Нажмите ещё раз';return}z.force=true}else if(e.target.textContent.startsWith('Скачать заново'))z.force=true;zSave();renderZones();zRun()}
@@ -2342,7 +2344,7 @@ function renderZones(){renderSaved();{const br=$('bgRow');if(br){br.innerHTML=BG
 /* незавершённые после перезапуска — продолжить */
 zones.forEach(z=>{if(z.st==='dl')z.st='wait'});setTimeout(()=>{if(navigator.onLine)zRun()},4000);addEventListener('online',()=>setTimeout(zRun,3000));
 $('clearTiles').onclick=async e=>{const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить все карты?';return}
-  delete b.dataset.sure;b.textContent='Удалить все';if(zJob)zJob.stop=true;zones=[];zSave();renderZones();await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}rdIx={};ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
+  delete b.dataset.sure;b.textContent='Удалить все';if(zJob){zJob.stop=true;try{zJob.ac.abort()}catch{}zJob=null}zones=[];zSave();renderZones();await caches.delete('sirdit-tiles');try{await kv.clear('ways')}catch{}rdIx={};ovCells.clear();ovDrawnKey='';drawOverlay();sigCells.clear();sigLayer.clearLayers();sigShown.clear();stCells.clear();LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Сохранённые карты удалены');storageInfo()};
 function fmtMB(b){const m=b/1048576;return m>=1024?(m/1024).toFixed(1).replace('.',',')+' ГБ':m<0.1?'<0,1 МБ':(m<10?m.toFixed(1).replace('.',','):Math.round(m))+' МБ'}
 let storeT=0;
 /* сколько занято и сколько ещё можно: браузер даёт приложению часть свободного места телефона */
@@ -2368,19 +2370,33 @@ $('clearRoads').onclick=async()=>{const ix=rdIndex();for(const k of Object.keys(
 
 /* ---------- Ручное обновление ---------- */
 let reg=null;
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{reg=r;if(r.waiting)readyUpd();
+if('serviceWorker' in navigator){navigator.serviceWorker.register(LS.get('swUrl','sw.js'),{updateViaCache:'none'}).then(r=>{reg=r;if(r.waiting)readyUpd();
     if(r.active&&!navigator.serviceWorker.controller&&navigator.onLine&&!sessionStorage.getItem('swReload')){sessionStorage.setItem('swReload','1');setTimeout(()=>{if(!rec&&!nav&&!zJob)location.reload()},1500)}}).catch(()=>{});
   let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!reloaded){reloaded=true;location.reload()}})}
-function readyUpd(){$('updInfo').textContent='Есть новая версия. Нажмите, чтобы установить.';$('updBtn').textContent='Установить обновление'}
+/* ---------- Обновление: видно, что происходит; версия проверяется в обход кэша GitHub ---------- */
+const verNum=v=>{const m=String(v).match(/(\d+)\.(\d+)/);return m?+m[1]*1000+ +m[2]:0};
+let updBid=0;function updMsg(t){$('updInfo').textContent=t}
+function readyUpd(){updMsg('Новая версия загружена. Нажмите, чтобы перезапустить с ней.');$('updBtn').textContent='Установить и перезапустить'}
+function applyUpd(w){if(nav||rec||zJob){readyUpd();toast('Обновление готово — установится, когда нажмёте кнопку (сейчас идёт поездка или загрузка)',4000);return}
+  updMsg('Устанавливаю и перезапускаю…');w.postMessage('skip')}
+function watchInstall(w,ver){if(!updBid)updBid=busyStart('Обновляю приложение');updMsg('Загружаю версию '+ver+'…');
+  const done=()=>{busyEnd(updBid);updBid=0};
+  if(w.state==='installed'){done();applyUpd(w);return}
+  w.addEventListener('statechange',()=>{if(w.state==='installed'){done();updMsg('Версия '+ver+' загружена.');applyUpd(w)}
+    else if(w.state==='redundant'){done();updMsg('Не удалось загрузить обновление. Попробуйте ещё раз.')}})}
 $('updBtn').onclick=async()=>{if(!reg){toast('Обновления работают, когда приложение открыто по ссылке https');return}
-  if(reg.waiting){reg.waiting.postMessage('skip');return}
+  if(reg.waiting){updMsg('Устанавливаю и перезапускаю…');reg.waiting.postMessage('skip');return}
   if(!navigator.onLine){toast('Нужен интернет');return}
-  $('updInfo').textContent='Проверяю…';
-  try{await reg.update();const w=reg.installing||reg.waiting;
-    if(!w){$('updInfo').textContent='У вас последняя версия ('+VERSION+').';return}
-    if(w.state==='installed')readyUpd();else w.addEventListener('statechange',()=>{if(w.state==='installed')readyUpd()})}
-  catch{$('updInfo').textContent='Не удалось проверить. Попробуйте позже.'}};
-
+  updMsg('Проверяю…');let remote=null;
+  try{const t=await (await fetch('sw.js?check='+Date.now(),{cache:'no-store'})).text();const m=t.match(/sirdit-app-([\d.]+)/);remote=m&&m[1]}catch{}
+  if(remote&&verNum(remote)<=verNum(VERSION)){updMsg('У вас последняя версия ('+VERSION+').');return}
+  try{if(remote)updMsg('Найдена версия '+remote+' — загружаю…');await reg.update();let w=reg.installing||reg.waiting;
+    if(!w&&remote){const url='sw.js?v='+remote;const r2=await navigator.serviceWorker.register(url,{updateViaCache:'none'});LS.set('swUrl',url);reg=r2;
+      w=r2.installing||r2.waiting;if(!w){await new Promise(r=>setTimeout(r,800));w=r2.installing||r2.waiting}}   // кэш GitHub ещё отдаёт старое — берём новую по адресу с версией
+    if(!w){updMsg(remote?'Новая версия '+remote+' есть, но пока не скачалась — попробуйте через минуту.':'У вас последняя версия ('+VERSION+').');return}
+    watchInstall(w,remote||'новая')}
+  catch{updMsg('Не удалось проверить. Попробуйте позже.')}};
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{});
 /* кнопка «Моё место» всегда над нижней панелью */
 {const bottom=document.querySelector('.bottom'),setBH=()=>{const pageBottom=document.getElementById('map').getBoundingClientRect().bottom;document.documentElement.style.setProperty('--bh',Math.max(0,pageBottom-bottom.getBoundingClientRect().top)+'px')};
   try{new ResizeObserver(setBH).observe(bottom)}catch{}addEventListener('resize',setBH);setBH()}

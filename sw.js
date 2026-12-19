@@ -1,5 +1,5 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.83';
+const VERSION = 'sirdit-app-0.84';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -12,7 +12,13 @@ const TILE_HOSTS = /tile\.openstreetmap\.fr|tile-cyclosm\.openstreetmap\.fr|tile
 self.addEventListener('install', e => {
   // Без skipWaiting: новая версия ждёт, пока пользователь сам нажмёт «Установить обновление».
   e.waitUntil(caches.open(VERSION).then(async c => {
-    await c.addAll(SHELL.filter(u => !u.startsWith('http')).map(u => new Request(u, { cache: 'reload' })));
+    // свои файлы — в обход кэша GitHub (CDN держит старое до 10 минут): с меткой версии, а сохраняем под обычным адресом
+    const v = VERSION.replace('sirdit-app-', '');
+    await Promise.all(SHELL.filter(u => !u.startsWith('http')).map(async u => {
+      const r = await fetch(new Request((u === './' ? './' : u) + '?v=' + v + '&t=' + Date.now(), { cache: 'reload' }));
+      if (!r.ok) throw new Error(u + ' ' + r.status);
+      await c.put(new Request(u), r);
+    }));
     await Promise.all(SHELL.filter(u => u.startsWith('http')).map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})));
   }));
 });
