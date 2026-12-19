@@ -487,7 +487,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.85 бета';
+const VERSION='0.86 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -2027,7 +2027,20 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       if(cq.length)pr.push(`слои ${(lps*60).toFixed(1).replace('.',',')} участков/мин`);sp=pr.length?'Скорость: '+pr.join(' · '):'';z.sp=sp}
     const rOk=roadsLeft<=0,mOk=rOk&&!tq.length&&(tDone>=seen.size||z.mapBg==='run'),nLt=cqN||0;
     z.p=Math.min(0.999,f);const txt=(rOk?'Дороги ✓':`Дороги ${Math.floor(bDone)}/${nB}`)+' · '+(z.mapBg==='run'?'Карта — фоном':mOk?'Карта ✓':`Карта ${Math.min(99,Math.round(ft*100))}%`)+(nLt?' · '+(!rOk?'Слои — в очереди':lDone>=nLt?'Слои ✓':`Слои ${lDone}/${nLt}`):'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
-  const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
+  // сначала — готовые файлы районов (секунды вместо минут); чего в них нет — по-старому, через Overpass
+  const roadFast=async()=>{const ix=await rfIndex();if(!ix||!live())return;const groups=new Map();
+    for(const b of bq){const k=(b[1]>>2)+'/'+(b[2]>>2);if(ix.tiles[k]==null)continue;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(b)}
+    const keys=[...groups.keys()];
+    const one=async()=>{while(keys.length&&live()){const k=keys.shift(),bl=groups.get(k);let ways;
+        try{ways=await rfGet(k,job.ac.signal,ix)}catch{continue}if(!live())return;netB+=ix.tiles[k]||0;
+        const kids=[];for(const [,X,Y] of bl)for(let dx=0;dx<4;dx++)for(let dy=0;dy<4;dy++)kids.push((X*4+dx)+'/'+(Y*4+dy));
+        const bk=new Map(kids.map(q=>[q,[]]));for(const w of ways)for(const q of rfTiles(w.c))if(bk.has(q))bk.get(q).push(w);ways=null;
+        for(const [q,ws] of bk){const key='rd2:'+q,bytes=ws.reduce((s,w)=>s+w.n.byteLength+w.c.byteLength+34+(w.nm||'').length*2,0)+40;
+          try{await kv.put('ways',{id:key,w:ws,t:Date.now(),src:'rf'});await rdTouch(key,bytes,true)}catch{}rdAdd(key,ws);z.bytes=(z.bytes||0)+bytes;have.add(key)}
+        addDetail(kids);for(const b of bl){const i=bq.indexOf(b);if(i>=0){bq.splice(i,1);bDone++}}z.rf=ix.day;upd()}};
+    await Promise.all([one(),one()])};
+  const fastP=roadFast().catch(()=>{});
+  const roadW=async wi=>{await fastP;while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
       const kids=await zBlock(L,X,Y,z.force,wi,have);
       if(kids){addDetail(kids);const ix=rdIndex();kids.forEach(k=>{const e=ix['rd2:'+k];if(e)z.bytes=(z.bytes||0)+(e.b||0)})}else if(L===13&&!bq.retry?.has(X+'/'+Y)){(bq.retry=bq.retry||new Set()).add(X+'/'+Y);bq.push([13,X,Y]);continue}   // не вышло — попробуем ещё раз в конце   // большой город не пролез — делим на 4
       else failedB.push([X,Y]);bDone++;upd()}
@@ -2071,6 +2084,21 @@ if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=
 setTimeout(async()=>{if(!BG_OK)return;try{const reg=await navigator.serviceWorker.ready,ids=reg.backgroundFetch?await reg.backgroundFetch.getIds():[];let ch=false;
   for(const z of zones)if(z.mapBg==='run'&&!ids.some(i=>i.startsWith('zone-'+z.id+'-'))){const q=await kv.get('ways','bgq:'+z.id);if(!q||!q.urls||!q.urls.length){z.mapBg='done';z.bgGot=q&&q.got||z.bgGot;ch=true}}
   if(ch){zSave();renderZones()}}catch{}},3000);
+/* ---------- Готовые дороги по районам: GitHub раз в месяц режет выгрузку OpenStreetMap на файлы (пока — Калифорния) ---------- */
+const RF_BASE='https://raw.githubusercontent.com/kblax1/Sirdit/roads/';let rfIdx=null;
+async function rfIndex(){if(rfIdx&&Date.now()-rfIdx._t<3600e3)return rfIdx;
+  try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),15000);const r=await fetch(RF_BASE+'index.json?h='+Math.floor(Date.now()/3600e3),{signal:ac.signal});clearTimeout(tm);
+    if(!r.ok)throw 0;const ix=await r.json();if(!ix||!ix.tiles||!ix.hw)throw 0;ix._t=Date.now();rfIdx=ix}catch{return rfIdx}return rfIdx}
+function rfDecode(js,hw){return js.w.map(a=>{const dn=a[7],dc=a[8],n=new Float64Array(dn.length),c=new Int32Array(dc.length);let v=0,la=0,lo=0;
+  for(let i=0;i<dn.length;i++){v+=dn[i];n[i]=v}for(let i=0;i<dc.length;i+=2){la+=dc[i];lo+=dc[i+1];c[i]=la;c[i+1]=lo}
+  return{i:a[0],h:hw[a[1]],o:[a[2],a[3],a[4]],nm:a[5],ms:a[6],n,c}})}
+async function rfGet(k,signal,ix){const r=await fetch(RF_BASE+'11/'+k+'.json.gz',{signal});if(!r.ok)throw new Error(r.status);const buf=new Uint8Array(await r.arrayBuffer());
+  const txt=buf[0]===0x1f&&buf[1]===0x8b?await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text():new TextDecoder().decode(buf);
+  return rfDecode(JSON.parse(txt),ix.hw)}
+/* участки z15, которых касается дорога: по точкам и по промежуточным точкам длинных отрезков (так же считает сборщик) */
+function rfTiles(c){const s=new Set();let pl=null,po=null;for(let i=0;i<c.length;i+=2){const la=c[i]/1e6,lo=c[i+1]/1e6;let [x,y]=rdXY([la,lo]);s.add(x+'/'+y);
+    if(pl!=null){const d=Math.hypot((la-pl)*111320,(lo-po)*111320*Math.cos(la*Math.PI/180)),k=Math.floor(d/120);
+      for(let j=1;j<=k;j++){[x,y]=rdXY([pl+(la-pl)*j/(k+1),po+(lo-po)*j/(k+1)]);s.add(x+'/'+y)}}pl=la;po=lo}return s}
 async function zBlock(Lv,X,Y,force,wi=0,have=null){const f=2**(15-Lv),kids=[];for(let dx=0;dx<f;dx++)for(let dy=0;dy<f;dy++)kids.push((X*f+dx)+'/'+(Y*f+dy));const ix=rdIndex();
   if(!force&&kids.every(k=>have?have.has('rd2:'+k):ix['rd2:'+k])){kids.forEach(k=>rdTouch('rd2:'+k,null,true));return kids}
   const n=2**Lv,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};
