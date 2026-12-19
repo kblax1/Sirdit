@@ -1,0 +1,19 @@
+name: hazards
+# Каждые 10 минут: перекрытия Caltrans и происшествия CHP → ветка data/hazards.json (её читает Сирдит)
+on:
+  schedule: [{cron: '*/10 * * * *'}]
+  workflow_dispatch:
+  push: {paths: ['tools/hazards.py', '.github/workflows/hazards.yml']}
+permissions: {contents: write}
+concurrency: {group: hazards, cancel-in-progress: true}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir out && python3 tools/hazards.py out/hazards.json
+      - run: |
+          cd out && git init -q && git checkout -q -b data && git add hazards.json
+          git -c user.name=sirdit-bot -c user.email=sirdit-bot@users.noreply.github.com commit -qm "data $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
