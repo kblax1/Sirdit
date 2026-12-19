@@ -409,6 +409,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
       <div class="note">Сохраняются по кнопке ★ в карточке маршрута — целиком, работают без сети. А построенные с интернетом маршруты телефон и так запоминает сам, незаметно, чтобы ехать по ним без связи.</div>
       <div id="savedList"></div>
       <div class="row"><button class="btn" id="zoneNew">＋ Выбрать зону на карте</button><button class="btn danger" id="clearTiles">Удалить все</button></div>
+      <div id="bgRow" class="note"></div>
       <div class="row"><button class="btn ghost" id="xfSendBtn">📤 Отправить на другое устройство</button><button class="btn ghost" id="xfRecvBtn">📥 Принять</button></div>
       <div class="label" style="margin-top:8px">Вдоль построенного маршрута</div>
       <div class="seg" id="corrSeg"><button data-v="1">Сохранять карту и дороги</button><button data-v="0">Не сохранять</button></div>
@@ -477,7 +478,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.82 бета';
+const VERSION='0.83 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -1998,6 +1999,7 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
   zTiles(z.bb,Math.min(z.zmax,ZFULL),addT);                                            // общий вид — сразу, вся рамка
   const [s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(13,[n0,w0]),[X1,Y1]=tXY(13,[s0,e0]),bq=[];for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)bq.push([13,X,Y]);
   {const c=last&&last.ll[0]>s0&&last.ll[0]<n0&&last.ll[1]>w0&&last.ll[1]<e0?last.ll:[(s0+n0)/2,(w0+e0)/2],[cx,cy]=tXY(13,c);bq.sort((a,b)=>Math.hypot(a[1]-cx,a[2]-cy)-Math.hypot(b[1]-cx,b[2]-cy))}   // сначала — рядом с вами
+  let bgTried=!BG_OK||!S.bgMap;
   const nB=bq.length,have=new Set(await kv.keys('ways').catch(()=>[])),failedB=[];let bDone=0,tDone=0,roadsLeft=3,detPer=0,detN=0,tEnd=0,lDone=0;
   const dSeen=new Set();
   const addDetail=keys=>{const ix=rdIndex();let c=0;for(const key of keys){const e=ix['rd2:'+key];if(!e||e.b<60)continue;const [x0,y0]=key.split('/').map(Number);
@@ -2012,8 +2014,8 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       if(sec<1e8){const m=Math.round(sec/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?(m/60).toFixed(1).replace('.',',')+' ч':m+' мин')}
       const pr=[];if(ft<1||tq.length)pr.push(`карта ${tps.toFixed(tps<10?1:0).replace('.',',')} плиток/с (${fmtMB(bps)}/с)`);if(bDone<nB)pr.push(`дороги ${rpm.toFixed(rpm<10?1:0).replace('.',',')} кусков/мин`);
       if(cq.length)pr.push(`слои ${(lps*60).toFixed(1).replace('.',',')} участков/мин`);sp=pr.length?'Скорость: '+pr.join(' · '):'';z.sp=sp}
-    const rOk=roadsLeft<=0,mOk=rOk&&!tq.length&&tDone>=seen.size,nLt=cqN||0;
-    z.p=Math.min(0.999,f);const txt=(rOk?'Дороги ✓':`Дороги ${Math.floor(bDone)}/${nB}`)+' · '+(mOk?'Карта ✓':`Карта ${Math.min(99,Math.round(ft*100))}%`)+(nLt?' · '+(!rOk?'Слои — в очереди':lDone>=nLt?'Слои ✓':`Слои ${lDone}/${nLt}`):'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
+    const rOk=roadsLeft<=0,mOk=rOk&&!tq.length&&(tDone>=seen.size||z.mapBg==='run'),nLt=cqN||0;
+    z.p=Math.min(0.999,f);const txt=(rOk?'Дороги ✓':`Дороги ${Math.floor(bDone)}/${nB}`)+' · '+(z.mapBg==='run'?'Карта — фоном':mOk?'Карта ✓':`Карта ${Math.min(99,Math.round(ft*100))}%`)+(nLt?' · '+(!rOk?'Слои — в очереди':lDone>=nLt?'Слои ✓':`Слои ${lDone}/${nLt}`):'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
   const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
       const kids=await zBlock(L,X,Y,z.force,wi,have);
       if(kids){addDetail(kids);const ix=rdIndex();kids.forEach(k=>{const e=ix['rd2:'+k];if(e)z.bytes=(z.bytes||0)+(e.b||0)})}else if(L===13&&!bq.retry?.has(X+'/'+Y)){(bq.retry=bq.retry||new Set()).add(X+'/'+Y);bq.push([13,X,Y]);continue}   // не вышло — попробуем ещё раз в конце   // большой город не пролез — делим на 4
@@ -2022,7 +2024,8 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
     while(failedB.length&&live()){const [X,Y]=failedB.shift();let bad=0;for(let i=0;i<2;i++)for(let j=0;j<2;j++){if(!live())break;await sleep(1500);const k=await zBlock(14,X*2+i,Y*2+j,z.force,wi,have);if(k)addDetail(k);else bad++}
       if(bad)z.roadFail=(z.roadFail||0)+bad}
     roadsLeft--};
-  const tileW=async()=>{while(live()){const k=tq.shift();if(!k){if(roadsLeft<=0)break;await sleep(400);continue}
+  const tileW=async()=>{while(live()){if(roadsLeft<=0&&!bgTried&&tq.length>300){bgTried=true;const keys=tq.splice(0);if(!(await bgHandOff(z,keys,tpl,cache)))tq.push(...keys)}
+      const k=tq.shift();if(!k){if(roadsLeft<=0)break;await sleep(400);continue}
       const [zz,x,y]=k.split('/').map(Number),u=L.Util.template(tpl,{s:'abc'[(x+y)%3],z:zz,x,y}),key=u.replace(/\/\/[abcd]\./,'//');
       try{if(z.force&&cache){const ru=u+'?r='+z.t,r=await fetch(ru,{mode:'cors'});                       // «Обновить»: старая плитка заменяется только когда новая уже скачалась
         if(r.ok){await cache.put(key,r.clone());cache.delete(tKey(ru)).catch(()=>{});const nb=+r.headers.get('content-length')||12000;z.bytes=(z.bytes||0)+nb;netB+=nb}else fail++;if(!(++tDone%15))upd();continue}
@@ -2030,6 +2033,8 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       if(!(++tDone%15))upd()}};
   const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]}),cq=cells.length<=120?[...cells]:[];
   const cqN=cq.length;
+  const onHide=()=>{if(document.hidden&&!bgTried&&tq.length>50&&live()){bgTried=true;const keys=tq.splice(0);bgHandOff(z,keys,tpl,cache).then(ok=>{if(!ok)tq.push(...keys)})}};   // экран выключили — остаток карты фоном
+  document.addEventListener('visibilitychange',onHide);
   const layerW=async()=>{while(roadsLeft>0&&live())await sleep(500);   // слои с того же сервера, что дороги, — после дорог
     if(live()&&nB)toast('Дороги зоны «'+z.name+'» готовы — маршруты без интернета уже работают',3500);
     while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++;upd()}};   // велодорожки, знаки, улицы — параллельно
@@ -2037,8 +2042,23 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
     if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
     else{z.st=fail>3+seen.size*0.03||z.roadFail?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
       toast(z.st==='ok'?'Зона «'+z.name+'» готова для офлайна':'Зона «'+z.name+'» скачана не полностью'+(z.roadFail?' (не хватает '+z.roadFail+' кусков дорог — сервер не ответил)':'')+' — нажмите «Докачать»',5000)}}
-  finally{busyEnd(bid);zSave();zJob=null;renderZones();try{fitNative()}catch{}storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
+  finally{document.removeEventListener('visibilitychange',onHide);busyEnd(bid);zSave();zJob=null;renderZones();try{fitNative()}catch{}storageInfo();ovDrawnKey='';try{drawOverlay()}catch{}if(zones.some(x=>x.st==='wait'))zRun()}}
 /* кусок дорог (z12 ≈ 10×7 км или z13 ≈ 5×4 км); уже скачанный — пропускаем. Возвращает список участков или null */
+/* ---------- Карта зоны фоном (Chrome Android): Chrome качает сам, экран можно выключить, прогресс — в уведомлении ---------- */
+const BG_OK=!!(self.BackgroundFetchManager&&navigator.serviceWorker);if(S.bgMap==null)S.bgMap=1;
+async function bgHandOff(z,keys,tpl,cache){try{const reg=await navigator.serviceWorker.ready;if(!reg||!reg.backgroundFetch||!navigator.serviceWorker.controller)return false;
+    const urls=[];for(let i=0;i<keys.length;i++){const [zz,x,y]=keys[i].split('/').map(Number),u=L.Util.template(tpl,{s:'a',z:zz,x,y});if(!(cache&&await cache.match(u.replace(/\/\/[abcd]\./,'//'))))urls.push(u);if(!(i%500))await sleep(0)}
+    if(urls.length<(document.hidden?20:300))return false;const first=urls.splice(0,4000);
+    await kv.put('ways',{id:'bgq:'+z.id,urls,name:z.name,total:urls.length+first.length,got:0});
+    await reg.backgroundFetch.fetch(`zone-${z.id}-0`,first.map(u=>new Request(u,{mode:'cors'})),{title:`Sirdit: карта «${z.name}» — ${first.length+urls.length} плиток`,icons:[{src:'icon-192.png',sizes:'192x192',type:'image/png'}]});
+    z.mapBg='run';z.bgTotal=first.length+urls.length;z.bgGot=0;zSave();toast('Карта «'+z.name+'» качается фоном — можно выключить экран, прогресс в уведомлениях',5000);return true}
+  catch(e){return false}}
+if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',e=>{const d=e.data||{};if(d.t!=='bg')return;const z=zones.find(x=>String(x.id)===String(d.zid));if(!z)return;
+  z.bgGot=d.got||z.bgGot;if(d.partial&&!d.done)z.bgPart=1;if(d.done){z.mapBg=d.stopped?'stop':(d.partial||z.bgPart)?'stop':'done';delete z.bgPart;toast(d.stopped?'Фоновое скачивание карты остановлено':z.mapBg==='stop'?'Карта «'+z.name+'» скачана фоном не вся — нажмите «Докачать»':'Карта зоны «'+z.name+'» скачана фоном ✓',4500)}zSave();renderZones();storageInfo&&storageInfo()});
+/* при запуске: сверить, не закончилось ли фоновое скачивание, пока приложение было закрыто */
+setTimeout(async()=>{if(!BG_OK)return;try{const reg=await navigator.serviceWorker.ready,ids=reg.backgroundFetch?await reg.backgroundFetch.getIds():[];let ch=false;
+  for(const z of zones)if(z.mapBg==='run'&&!ids.some(i=>i.startsWith('zone-'+z.id+'-'))){const q=await kv.get('ways','bgq:'+z.id);if(!q||!q.urls||!q.urls.length){z.mapBg='done';z.bgGot=q&&q.got||z.bgGot;ch=true}}
+  if(ch){zSave();renderZones()}}catch{}},3000);
 async function zBlock(Lv,X,Y,force,wi=0,have=null){const f=2**(15-Lv),kids=[];for(let dx=0;dx<f;dx++)for(let dy=0;dy<f;dy++)kids.push((X*f+dx)+'/'+(Y*f+dy));const ix=rdIndex();
   if(!force&&kids.every(k=>have?have.has('rd2:'+k):ix['rd2:'+k])){kids.forEach(k=>rdTouch('rd2:'+k,null,true));return kids}
   const n=2**Lv,lon=v=>v/n*360-180,lat=v=>{const k=Math.PI-2*Math.PI*v/n;return 180/Math.PI*Math.atan(Math.sinh(k))};
@@ -2121,6 +2141,8 @@ function xfRecv(){openSheet('xfer');$('xfTitle').textContent='Принять с 
           xfUI(`<div class="note">Готово ✓ Получено ${got} записей. Зоны и маршруты — в ☰ → «Офлайн-карты». Можно проверить без интернета.</div>`);renderZones();storageInfo();
           try{conn.send({t:'thanks'})}catch{}setTimeout(xfClose,3000)}})})}}
 $('xfSendBtn').onclick=()=>xfSend();$('xfRecvBtn').onclick=()=>xfRecv();
+async function bgStop(z){try{const reg=await navigator.serviceWorker.ready,ids=await reg.backgroundFetch.getIds();for(const id of ids)if(id.startsWith('zone-'+z.id+'-')){const r=await reg.backgroundFetch.get(id);r&&await r.abort()}
+  const q=await kv.get('ways','bgq:'+z.id);if(q)await kv.put('ways',{...q,urls:[]})}catch{}z.mapBg='stop';zSave();renderZones()}
 function zInOther(z,ll){return zones.some(o=>o!==z&&ll[0]>=o.bb[0]&&ll[0]<=o.bb[2]&&ll[1]>=o.bb[1]&&ll[1]<=o.bb[3])}
 async function zDelete(z){if(zJob&&zJob.z===z)zJob.stop=true;zones=zones.filter(x=>x!==z);zSave();renderZones();
   const cache=await caches.open('sirdit-tiles').catch(()=>null),tpl=(STYLES[z.style]||STYLES[curStyle]).url,dels=[];
@@ -2133,7 +2155,8 @@ function zRowUpd(z,txt){if(!$('settings').hidden&&Date.now()-storeT>5000){storeT
   const m=el.querySelector('.zm');if(m)m.textContent=zMeta(z);const sp=el.querySelector('.zs');if(sp)sp.textContent=z.sp||'Скорость: измеряю…'}
 function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'улицы',17:'всё'}[z.zmax]||'',d=new Date(z.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
   const st=z.st==='dl'?'скачивается '+Math.round(z.p*100)+'%'+(z.txt?' · '+z.txt:''):z.st==='wait'?'в очереди':z.st==='part'?'скачана не полностью'+(z.roadFail?' · не хватает '+z.roadFail+' кусков дорог':''):z.st==='stop'?'остановлена':'готова · '+d;
-  return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ${z.bytes?(z.st==='dl'?'скачано ':'')+fmtMB(z.bytes):'до '+z.mb+' МБ'} · ${st}`}
+  const bg=z.mapBg==='run'?` · карта качается фоном${z.bgTotal?' ('+(z.bgGot||0)+'/'+z.bgTotal+')':''} — прогресс в уведомлениях`:z.mapBg==='stop'?' · карта скачана фоном не вся — «Докачать недостающее»':'';
+  return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ${z.bytes?(z.st==='dl'?'скачано ':'')+fmtMB(z.bytes):'до '+z.mb+' МБ'} · ${st}${bg}`}
 /* неудачный маршрут без интернета — файл с дорогами вокруг, чтобы разработчик воспроизвёл */
 async function shareOffDbg(){const d=LS.get('offDbg',null);if(!d)return;const keys=new Set();for(const p of [d.from,d.to]){const [x,y]=rdXY(p);for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++)keys.add(`rd2:${x+dx}/${y+dy}`)}
   for(const k of G.tiles)if(keys.size<400)keys.add(k);const tiles={};for(const k of keys){try{const r=await kv.get('ways',k);if(r)tiles[k]=r.w.map(w=>({i:w.i,h:w.h,o:w.o,nm:w.nm,n:Array.from(w.n),c:Array.from(w.c)}))}catch{}}
@@ -2302,16 +2325,17 @@ function renderSaved(){const el=$('savedList');if(!el)return;el.innerHTML=savedR
         ptS={pts:(R.pts||[{ll:R.coords[0],name:'Начало'},{ll:R.coords[R.coords.length-1],name:m.name}]).map(p=>({ll:p.ll,name:p.me?'Начало':(p.name||'Точка на карте'),st:!!p.st,me:false})),cache:new Map(),hist:[]};prepRoute();drawRouteOpts();showRoutePanel();setFollow(false);
         map.fitBounds(routeLine.getBounds(),{paddingTopLeft:[40,90],paddingBottomRight:[40,Math.round($('routePanel').closest('.bottom').offsetHeight+30)]})}};
     el.appendChild(d)})}
-function renderZones(){renderSaved();const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
+function renderZones(){renderSaved();{const br=$('bgRow');if(br){br.innerHTML=BG_OK?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="bgChk" ${S.bgMap?'checked':''}> Карту зоны качать фоном (можно выключить экран, прогресс в уведомлениях)</label>`:'На этом устройстве карта качается только при открытом приложении — держите экран включённым.';const c=$('bgChk');if(c)c.onchange=()=>{S.bgMap=c.checked?1:0;save()}}}
+  const el=$('zoneList');if(!el)return;el.innerHTML=zones.length?'':'<div class="note">Пока нет зон.</div>';
   zones.forEach(z=>{const d=document.createElement('div');d.className='zone';d.dataset.id=z.id;
-    d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'?'<button data-a="stop">Остановить</button>':
+    d.innerHTML=`<div class="zn"></div><div class="zm"></div>${z.st==='dl'?'<div class="zs note"></div><div class="zp"><i></i></div>':''}<div class="zr"><button data-a="show">Показать</button>${z.st==='dl'||z.mapBg==='run'?'<button data-a="stop">Остановить</button>':
       `${z.st==='ok'?'<button data-a="fill">Докачать недостающее</button>':''}<button data-a="dev">Отправить дороги (для разработки)</button><button data-a="upd">${z.st==='ok'?'Обновить всё заново':'Докачать'}</button>`}<button data-a="del" class="del">Удалить</button></div>`;
     d.querySelector('.zn').textContent=z.name;d.querySelector('.zm').textContent=zMeta(z);if(d.querySelector('.zs'))d.querySelector('.zs').textContent=z.sp||'Скорость: измеряю…';if(z.st==='dl')d.querySelector('.zp i').style.width=Math.round(z.p*100)+'%';
     d.onclick=e=>{const a=e.target.dataset.a;if(!a)return;
       if(a==='show'){closeAll();setFollow(false);map.fitBounds([[z.bb[0],z.bb[1]],[z.bb[2],z.bb[3]]],{padding:[30,30]});zDrawAll();zLayer.addTo(map);setTimeout(()=>map.removeLayer(zLayer),6000)}
-      if(a==='stop'&&zJob&&zJob.z===z)zJob.stop=true;
+      if(a==='stop'){if(zJob&&zJob.z===z)zJob.stop=true;if(z.mapBg==='run')bgStop(z)}
       if(a==='dev'){zExportRoads(z);return}
-      if(a==='fill'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';delete z.force;zSave();renderZones();zRun();return}
+      if(a==='fill'){if(!navigator.onLine){toast('Нужен интернет');return}if(z.mapBg==='stop')delete z.mapBg;z.st='wait';delete z.force;zSave();renderZones();zRun();return}
       if(a==='upd'){if(!navigator.onLine){toast('Нужен интернет');return}z.st='wait';if(e.target.textContent==='Обновить всё заново'){if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Скачать заново? Нажмите ещё раз';return}z.force=true}else if(e.target.textContent.startsWith('Скачать заново'))z.force=true;zSave();renderZones();zRun()}
       if(a==='del'){if(e.target.dataset.sure)zDelete(z);else{e.target.dataset.sure=1;e.target.textContent='Точно удалить?'}}};
     el.appendChild(d)})}

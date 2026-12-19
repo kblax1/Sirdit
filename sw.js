@@ -1,5 +1,5 @@
 // Sirdit: офлайн-хранилище. Меняйте VERSION при каждом обновлении приложения.
-const VERSION = 'sirdit-app-0.82';
+const VERSION = 'sirdit-app-0.83';
 const TILES = 'sirdit-tiles';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -45,6 +45,26 @@ async function parentTile(cache, url) {
   }
   return null;
 }
+
+// ---------- Фоновое скачивание карты зоны (Chrome Android, Background Fetch): работает с выключенным экраном ----------
+function idb(){return new Promise((ok,no)=>{const r=indexedDB.open('sirdit',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('tracks'))d.createObjectStore('tracks',{keyPath:'id'});if(!d.objectStoreNames.contains('ways'))d.createObjectStore('ways',{keyPath:'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function kvGet(k){const d=await idb();return new Promise(ok=>{const t=d.transaction('ways','readonly').objectStore('ways').get(k);t.onsuccess=()=>ok(t.result);t.onerror=()=>ok(null)})}
+async function kvPut(v){const d=await idb();return new Promise(ok=>{const t=d.transaction('ways','readwrite');t.objectStore('ways').put(v);t.oncomplete=()=>ok();t.onerror=()=>ok()})}
+async function kvDel(k){const d=await idb();return new Promise(ok=>{const t=d.transaction('ways','readwrite');t.objectStore('ways').delete(k);t.oncomplete=()=>ok();t.onerror=()=>ok()})}
+async function tell(msg){const cl=await self.clients.matchAll({includeUncontrolled:true});cl.forEach(c=>c.postMessage(msg))}
+async function bgStore(e,ok){const reg=e.registration,m=reg.id.match(/^zone-(\d+)-(\d+)$/);const cache=await caches.open('sirdit-tiles');let n=0;
+  try{const recs=await reg.matchAll();for(const r of recs){try{const res=await r.responseReady;if(res&&res.ok){await cache.put(tileKey(r.request.url),res.clone());n++}}catch{}}}catch{}
+  let more=false;if(m){const zid=m[1],k=+m[2],q=await kvGet('bgq:'+zid);
+    const st=q||{};st.got=(st.got||0)+n;
+    if(q&&q.urls&&q.urls.length){const chunk=q.urls.splice(0,4000);await kvPut({...q,got:st.got});
+      try{await self.registration.backgroundFetch.fetch(`zone-${zid}-${k+1}`,chunk.map(u=>new Request(u,{mode:'cors'})),{title:`Sirdit: карта «${q.name||''}» — ещё ${q.urls.length+chunk.length} плиток`,icons:[{src:'icon-192.png',sizes:'192x192',type:'image/png'}]});more=true}catch{}}
+    else if(q){await kvPut({...q,urls:[],got:st.got,done:true})}
+    await tell({t:'bg',zid,got:st.got,done:!more,partial:!ok})}
+  if(e.updateUI)try{await e.updateUI({title:more?'Sirdit: часть карты скачана, продолжаю':ok?'Sirdit: карта скачана ✓':'Sirdit: карта скачана не вся — откройте приложение'})}catch{}}
+self.addEventListener('backgroundfetchsuccess',e=>e.waitUntil(bgStore(e,true)));
+self.addEventListener('backgroundfetchfail',e=>e.waitUntil(bgStore(e,false)));
+self.addEventListener('backgroundfetchabort',e=>e.waitUntil((async()=>{const m=e.registration.id.match(/^zone-(\d+)-/);if(m){const q=await kvGet('bgq:'+m[1]);if(q)await kvPut({...q,urls:[],stopped:true});await tell({t:'bg',zid:m[1],done:true,stopped:true})}})()));
+self.addEventListener('backgroundfetchclick',e=>e.waitUntil(self.clients.openWindow('./')));
 
 self.addEventListener('fetch', e => {
   const req = e.request;
