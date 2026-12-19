@@ -122,6 +122,15 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .modes svg{width:20px;height:20px}
 .dash{display:none;align-items:baseline;gap:6px;margin-right:64px}.driving .dash{display:flex}
 .dash .unit{margin:0}
+.lim{align-self:center;margin-left:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;color:#111;line-height:1}
+.lim[hidden]{display:none}
+.lim.us{border:2.5px solid #111;border-radius:7px;padding:3px 6px 2px;min-width:46px;box-shadow:0 0 0 2px #fff,0 2px 6px #0005}
+.lim.us small{font:800 8.5px/1.05 system-ui,sans-serif;text-align:center;letter-spacing:.3px}.lim.us b{font:800 27px/1 var(--num)}
+.lim.eu{width:54px;height:54px;border-radius:50%;border:6px solid #d32f2f;box-shadow:0 2px 6px #0005}.lim.eu b{font:800 22px/1 var(--num);letter-spacing:-1px}
+.dash.over .speed{color:#e53935}.dash.over .lim{animation:limp 1s infinite}@keyframes limp{50%{transform:scale(1.13)}}
+.hzm{display:flex!important;align-items:center;justify-content:center;font-size:17px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0006;border:2px solid #f9a825}
+.hzm i{position:absolute;right:-7px;top:-7px;font:700 10px/15px system-ui;min-width:15px;padding:0 3px;border-radius:8px;background:#333;color:#fff;font-style:normal;text-align:center}
+.hzm.full{border-color:#e53935}.hzm.chp{border-color:#fb8c00}.hzm.soon{opacity:.55}
 .speed{font:700 50px/.9 var(--num);letter-spacing:-2px;font-variant-numeric:tabular-nums;min-width:2ch}
 .unit{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;min-width:0}
@@ -369,7 +378,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
     <button data-mode="foot"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 21 3-6 3 2v4M8 11l3-4 3 1 2 4M12 15l-1-5"/></svg>Пешком</button>
     <button data-mode="bike"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9l3 7.5L15 9M8 6h3"/></svg>Велосипед</button>
   </div>
-  <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div><div class="unit zoomtag" id="liveZoom"></div></div>
+  <div class="dash" id="dash"><div class="speed" id="spd">0</div><div class="unit" id="spdUnit">км/ч</div><div class="unit zoomtag" id="liveZoom"></div><div class="lim" id="lim" hidden></div></div>
   <div hidden><b id="dist"></b><span id="distUnit"></span><b id="time"></b><b id="avg"></b><b id="gps"></b><button id="devRecBtn"></button><button id="tracksBtn"></button></div>
 </div>
 
@@ -478,7 +487,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.84 бета';
+const VERSION='0.85 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -592,12 +601,12 @@ function onPos(p,fromSim){if(!fromSim&&p&&p.coords)unitsByPlace([p.coords.latitu
   const shown=kmh*U().k;$('spd').textContent=shown<1?'0':shown.toFixed(shown<10?1:0);
   $('gps').textContent=S.units==='mi'?'±'+Math.round(acc*3.281)+' фт':'±'+Math.round(acc)+' м';
   if(!map.hasLayer(me))me.addTo(map);me.setLatLng(ll);
-  updateMe(ll,kmh,p.coords.heading,acc);
+  updateMe(ll,kmh,p.coords.heading,acc);try{slUpdate(ll,heading);slOver()}catch{}
   if(rec&&acc<40&&!fromSim)recPoint(ll,kmh);
   if(acc<40){trail.push(ll);if(trail.length>8)trail.shift()}
   if(nav&&acc<40&&nav.stat.path){const P=nav.stat.path;if(!P.length||hav(P[P.length-1],ll)>6){P.push(ll);passDraw(nav.stat)}}
   if(nav&&acc<40){const st=nav.stat;if(st.prev){const d=hav(st.prev,ll);if(d>3&&d<2000)st.driven+=d}st.prev=ll;if(kmh<250)st.max=Math.max(st.max,kmh)}
-  if(nav)navUpdate(ll,kmh,acc);
+  if(nav){navUpdate(ll,kmh,acc);try{hzNavCheck()}catch{}}
   if(!stPreT&&navigator.onLine)setTimeout(preloadStreets,8000);
   last={ll,t};
 }
@@ -1177,7 +1186,8 @@ async function routeValhalla(from,to,head,opt={}){
   const vias=(routeVias||[]).map(v=>({lat:v.ll[0],lon:v.ll[1],type:S.mode==='car'?'through':'via'}));
   if(opt.plain)co[costing]=costing==='pedestrian'?{walking_speed:4.8}:costing==='bicycle'?{cycling_speed:S.pace}:{};                       // повтор попроще, если сервер отказал
   const q={locations:[start,...vias,{lat:to[0],lon:to[1]}],costing,costing_options:{[costing]:co[costing]},units:'kilometers',language:'ru-RU',directions_type:'instructions',elevation_interval:30};
-  if(!vias.length&&!opt.noAlt)q.alternates=2;                                   // варианты маршрута (без промежуточных точек)
+  if(!vias.length&&!opt.noAlt)q.alternates=2;
+  if(!opt.plain){const ex=hzExclude(from,to);if(ex.length)q.exclude_polygons=ex}   // объехать дороги, перекрытые прямо сейчас                                   // варианты маршрута (без промежуточных точек)
   const js=await getJSON('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)),{},25000);
   const main=parseTrip(js.trip);main.alts=(js.alternates||[]).map(a=>parseTrip(a.trip)).filter(Boolean);return main}
 function cleanElev(e){if(!e||!e.length)return null;const ok=e.filter(v=>typeof v==='number'&&isFinite(v)&&v>-500&&v<9000);if(ok.length<2)return null;
@@ -1409,6 +1419,7 @@ function routeWarnings(){const r=routeData,m=S.mode,av=S.avoid[m]||{},w=[];
   if(r.hasHwy&&m!=='car')w.push(`<div class="warn">⚠ ${r.hwyM>50?fmtD(r.hwyM)+' '+U().d+' по шоссе':'Часть пути по шоссе'} — быстрое движение, держитесь обочины</div>`);
   if(r.hasHwy&&m==='car'&&r.hwyM>50)w.push(`<div class="info">${fmtD(r.hwyM)} ${U().d} по шоссе</div>`);
   if(r.hasToll)w.push('<div class="warn">⚠ Есть платный участок</div>');
+  try{w.push(...hzWarn(r))}catch{}
   const es=elevStats(r);let steep=false;
   if(es){const lim={foot:{up:60,g:8},bike:{up:80,g:6},car:{up:400,g:12}}[m];steep=es.up>=lim.up||es.maxG>=lim.g;
     const ft=S.units==='mi',hU=v=>ft?Math.round(v*3.281)+' фт':Math.round(v)+' м';
@@ -1524,7 +1535,7 @@ const ALLHW=[...new Set([...RTHW.car,...RTHW.bike,...RTHW.foot])].join('|'),MI={
 /* компактно: номера точек — Float64Array, координаты — Int32Array (×1e6), одностороннее/запрет — по режимам, название улицы */
 function encWays(els){const out=[];let bytes=0;for(const w of els){if(!w.nodes||!w.geometry||w.nodes.length!==w.geometry.length)continue;const t=w.tags||{};
   const n=new Float64Array(w.nodes),c=new Int32Array(w.nodes.length*2);w.geometry.forEach((g,i)=>{c[2*i]=Math.round(g.lat*1e6);c[2*i+1]=Math.round(g.lon*1e6)});
-  const nm=(t.name||t.ref||'').slice(0,48);out.push({i:w.id,h:t.highway,o:[owCode(t,'car'),owCode(t,'bike'),owCode(t,'foot')],nm,n,c});bytes+=n.byteLength+c.byteLength+30+nm.length*2}return{ways:out,bytes}}
+  const nm=(t.name||t.ref||'').slice(0,48);out.push({i:w.id,h:t.highway,o:[owCode(t,'car'),owCode(t,'bike'),owCode(t,'foot')],nm,n,c,ms:parseMs(t.maxspeed)});bytes+=n.byteLength+c.byteLength+34+nm.length*2}return{ways:out,bytes}}
 function addWayCore(id,ids,lat,lon,hw,ow,name,simOk=true){
   for(let i=0;i<ids.length;i++)if(!G.nodes.has(ids[i])){const nd={id:ids[i],ll:[lat(i),lon(i)],e:[]};G.nodes.set(ids[i],nd);if(G.fresh)G.fresh.push(nd)}
   for(let i=0;i<ids.length-1;i++){const a=G.nodes.get(ids[i]),b=G.nodes.get(ids[i+1]),key=id+':'+i;if(a===b||a.e.some(x=>x.key===key))continue;
@@ -2073,7 +2084,7 @@ async function zBlock(Lv,X,Y,force,wi=0,have=null){const f=2**(15-Lv),kids=[];fo
 /* дороги зоны одним сжатым файлом — чтобы разработчик воспроизвёл ошибки маршрута на ваших данных */
 async function zExportRoads(z){const bid=busyStart('Собираю дороги зоны',0);try{const [s0,w0,n0,e0]=z.bb,[X0,Y0]=tXY(13,[n0,w0]),[X1,Y1]=tXY(13,[s0,e0]),keys=[];
     for(let X=X0;X<=X1;X++)for(let Y=Y0;Y<=Y1;Y++)for(let i=0;i<4;i++)for(let j=0;j<4;j++)keys.push('rd2:'+(X*4+i)+'/'+(Y*4+j));
-    const ways=new Map(),tiles=[];let k=0;for(const key of keys){try{const r=await kv.get('ways',key);if(r){tiles.push(key);for(const w of r.w)if(!ways.has(w.i))ways.set(w.i,{i:w.i,h:w.h,o:w.o,nm:w.nm,n:Array.from(w.n),c:Array.from(w.c)})}}catch{}
+    const ways=new Map(),tiles=[];let k=0;for(const key of keys){try{const r=await kv.get('ways',key);if(r){tiles.push(key);for(const w of r.w)if(!ways.has(w.i))ways.set(w.i,{i:w.i,h:w.h,o:w.o,nm:w.nm,ms:w.ms,n:Array.from(w.n),c:Array.from(w.c)})}}catch{}
       if(!(++k%50))busySet(bid,'Собираю дороги зоны',k/keys.length*0.8)}
     const json=JSON.stringify({app:'Sirdit',ver:VERSION,zone:{name:z.name,bb:z.bb,zmax:z.zmax},offDbg:LS.get('offDbg',null),tiles,ways:[...ways.values()]});
     let blob=new Blob([json],{type:'application/json'}),ext='json';
@@ -2160,7 +2171,7 @@ function zMeta(z){const [a,b]=zKm(z.bb),lv={14:'обзор',15:'город',16:'
   return `${fmtKm(a)} × ${fmtKm(b)} · ${lv} · ${z.bytes?(z.st==='dl'?'скачано ':'')+fmtMB(z.bytes):'до '+z.mb+' МБ'} · ${st}${bg}`}
 /* неудачный маршрут без интернета — файл с дорогами вокруг, чтобы разработчик воспроизвёл */
 async function shareOffDbg(){const d=LS.get('offDbg',null);if(!d)return;const keys=new Set();for(const p of [d.from,d.to]){const [x,y]=rdXY(p);for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++)keys.add(`rd2:${x+dx}/${y+dy}`)}
-  for(const k of G.tiles)if(keys.size<400)keys.add(k);const tiles={};for(const k of keys){try{const r=await kv.get('ways',k);if(r)tiles[k]=r.w.map(w=>({i:w.i,h:w.h,o:w.o,nm:w.nm,n:Array.from(w.n),c:Array.from(w.c)}))}catch{}}
+  for(const k of G.tiles)if(keys.size<400)keys.add(k);const tiles={};for(const k of keys){try{const r=await kv.get('ways',k);if(r)tiles[k]=r.w.map(w=>({i:w.i,h:w.h,o:w.o,nm:w.nm,ms:w.ms,n:Array.from(w.n),c:Array.from(w.c)}))}catch{}}
   shareFile(JSON.stringify({app:'Sirdit',ver:VERSION,dbg:d,zones:zones.map(z=>({bb:z.bb,zmax:z.zmax,st:z.st})),tiles}),'sirdit-offroute-'+new Date(d.t).toISOString().slice(0,16).replace(/[:T]/g,'-')+'.json','application/json','Sirdit')}
 /* ---------- Редактор своего маршрута: точки ставите вы, участки между ними прокладывает маршрутизатор (или прямой линией) ---------- */
 let ed=null;const edLayer=L.layerGroup();
@@ -2367,6 +2378,104 @@ async function storageInfo(){storeCard();try{const c=await caches.open('sirdit-t
   $('storageInfo').textContent=`Сохранено плиток: ${n}. Дороги (для маршрутов без интернета и имитации): ${rk.length} участков, ${rmb<0.1?'<0,1':rmb.toFixed(1).replace('.',',')} МБ (скачанные вами и вдоль маршрутов хранятся всегда, остальные — до ${rdMaxMB()} МБ). `;
   $('clearRoads').hidden=!rk.length}catch{$('storageInfo').textContent=''}}
 $('clearRoads').onclick=async()=>{const ix=rdIndex();for(const k of Object.keys(ix)){try{await kv.del('ways',k)}catch{}}LS.set('rdIndex',{});G.tiles.clear();G.nodes.clear();toast('Дороги для имитации удалены');storageInfo()};
+
+/* ---------- Дорожные опасности (Калифорния): перекрытия Caltrans и происшествия CHP, обновляются каждые 10 минут ---------- */
+const HZ_URL='https://raw.githubusercontent.com/kblax1/Sirdit/data/hazards.json';
+const HZ={d:null,t:0,busy:false,told:new Set()};const hzLayer=L.layerGroup();
+const HZ_TYP={'Full':'Дорога перекрыта','Lane':'Перекрыта полоса','Moving':'Движущееся перекрытие (работы)','One-Way Traffic':'Движение по очереди в одну сторону',
+  'Alternating Lanes':'Полосы перекрываются по очереди','Traffic Break':'Движение останавливают','Ramp':'Перекрыт съезд'};
+const HZ_WORK=[[/bridge/i,'ремонт моста'],[/pav|asphalt|grind/i,'асфальт'],[/tree|veget|brush/i,'деревья'],[/emergenc/i,'срочные работы'],[/slide|slip/i,'оползень'],
+  [/striping|marking/i,'разметка'],[/sign/i,'знаки'],[/sweep/i,'уборка'],[/drain|culvert/i,'водосток'],[/guard|barrier/i,'ограждение'],[/construct/i,'стройка'],[/mainten/i,'обслуживание']];
+const HZ_CHP=[[/hit and run/i,'ДТП, виновник скрылся'],[/collision|trfc coll/i,'ДТП'],[/spinout/i,'Машину занесло'],[/hazard|debris|1125/i,'Помеха на дороге'],
+  [/animal/i,'Животное на дороге'],[/fire/i,'Пожар'],[/disabled|stall|1183|1184/i,'Сломанная машина'],[/closure/i,'Дорога закрыта'],[/flood/i,'Подтопление'],
+  [/wrong way/i,'Встречка: машина едет не туда'],[/pedestrian/i,'Пешеход на дороге'],[/fog/i,'Туман'],[/snow|ice|chain/i,'Снег или лёд'],[/sig alert|sigalert/i,'Сильная пробка (SigAlert)']];
+const hzRu=(list,s)=>{for(const[r,t]of list)if(r.test(s))return t;return''};
+const hzTime=e=>{const d=new Date(e*1000),far=Math.abs(e*1000-Date.now())>5*864e5;return d.toLocaleString('ru-RU',far?{day:'numeric',month:'short'}:{weekday:'short',hour:'2-digit',minute:'2-digit'})};
+function hzActive(c,from=Date.now()/1000,to=from){return c.s<=to&&(!c.e||c.e>=from)}
+function hzText(x){if(x.k==='chp'){const ru=hzRu(HZ_CHP,x.typ);return`<b>⚠ ${ru||x.typ}</b><br>${x.loc}${x.ds?'<br><small>'+x.ds+'</small>':''}<br><small>CHP · ${x.tm}${ru?' · '+x.typ:''}</small>`}
+  const now=Date.now()/1000,w=hzRu(HZ_WORK,x.work);
+  return`<b>${x.typ==='Full'?'⛔':'🚧'} ${HZ_TYP[x.typ]||x.typ}</b><br>${x.rt} ${x.dir&&x.dir!=='East / West'&&x.dir!=='North / South'?'('+x.dir+') ':''}${x.pl}`+
+    `${w||x.work?'<br>'+(w||x.work):''}${x.ln&&x.typ!=='Full'?'<br><small>Закрыто полос: '+x.ln.replace(/[LR]Shoulder/g,'обочина')+(x.tot?' из '+x.tot:'')+'</small>':''}`+
+    `<br><small>${x.s>now?'Начнётся '+hzTime(x.s):'Идёт сейчас'}${x.e?' · до '+hzTime(x.e):' · без срока'} · Caltrans</small>`}
+function hzItems(){const d=HZ.d;if(!d)return[];if(!HZ.items){HZ.items=[...d.lcs.map(x=>({...x,k:'lcs'})),...d.chp.map(x=>({...x,k:'chp',a:x.p,b:x.p,s:0,e:0}))]}return HZ.items}
+async function hzLoad(force){if(HZ.busy)return;if(!HZ.d){try{const r=await kv.get('ways','hz');if(r&&r.d){HZ.d=r.d;HZ.t=r.t;HZ.items=null;hzDraw()}}catch{}}
+  if(!navigator.onLine||(!force&&Date.now()-HZ.t<9*60000))return;
+  const c=last?last.ll:[map.getCenter().lat,map.getCenter().lng];if(c[0]<32||c[0]>42.2||c[1]<-125||c[1]>-113.5)return;   // только в Калифорнии
+  HZ.busy=true;try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);const r=await fetch(HZ_URL+'?t='+Math.floor(Date.now()/300000),{signal:ac.signal});clearTimeout(tm);
+    if(!r.ok)throw 0;const d=await r.json();if(!d||!d.lcs)throw 0;HZ.d=d;HZ.t=Date.now();HZ.items=null;kv.put('ways',{id:'hz',d,t:HZ.t}).catch(()=>{});hzDraw();
+    if(routeData&&!nav)try{showRoutePanel()}catch{}}catch{}finally{HZ.busy=false}}
+function hzDraw(){hzLayer.clearLayers();if(!HZ.d||map.getZoom()<9){return}if(!map.hasLayer(hzLayer))hzLayer.addTo(map);
+  const b=map.getBounds().pad(0.2),now=Date.now()/1000,old=Date.now()-HZ.t>3*3600000,groups=new Map();
+  for(const x of hzItems()){if(!b.contains(x.a)&&!b.contains(x.b))continue;if(x.k==='lcs'&&!hzActive(x,now,now+12*3600))continue;
+    const full=x.k==='lcs'&&x.typ==='Full',soon=x.k==='lcs'&&x.s>now;
+    if(full&&(x.a[0]!==x.b[0]||x.a[1]!==x.b[1]))L.polyline([x.a,x.b],{color:'#e53935',weight:6,opacity:soon?0.35:0.8,dashArray:'8 8',interactive:false}).addTo(hzLayer);
+    const key=Math.round(x.a[0]*2500)+'/'+Math.round(x.a[1]*2000);let g=groups.get(key);if(!g){if(groups.size>=300)continue;groups.set(key,g={a:x.a,l:[]})}g.l.push({x,full,soon})}
+  for(const g of groups.values()){const rank=o=>o.x.k==='chp'?2:o.full?(o.soon?1:3):0;g.l.sort((p,q)=>rank(q)-rank(p)||p.x.s-q.x.s);const top=g.l[0],allSoon=g.l.every(o=>o.soon);
+    const ic=top.x.k==='chp'?'⚠':top.full?'⛔':'🚧',seen=new Set(),txt=g.l.map(o=>hzText(o.x)).filter(t=>!seen.has(t)&&seen.add(t));
+    L.marker(g.a,{icon:L.divIcon({className:'hzm'+(allSoon||old?' soon':'')+(top.x.k==='chp'?' chp':top.full?' full':''),html:ic+(txt.length>1?'<i>'+txt.length+'</i>':''),iconSize:[26,26],iconAnchor:[13,13]}),zIndexOffset:400})
+      .bindPopup(txt.slice(0,6).join('<hr>')+(txt.length>6?'<br><small>и ещё '+(txt.length-6)+'</small>':'')+(old?'<br><small>Данные от '+new Date(HZ.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+' — нет свежих</small>':''),{maxWidth:250,maxHeight:300}).addTo(hzLayer)}}
+map.on('moveend zoomend',()=>{clearTimeout(hzDraw.t);hzDraw.t=setTimeout(hzDraw,250)});
+/* что из этого на маршруте: расстояние до линии маршрута ≤ 50 м */
+function hzNearLine(coords,p,lim=50){const k0=Math.cos(p[0]*Math.PI/180);let best=Infinity,at=0,acc=0;
+  for(let i=0;i+1<coords.length;i++){const A=coords[i],B=coords[i+1];const ax=(A[1]-p[1])*k0,ay=A[0]-p[0],bx=(B[1]-p[1])*k0,by=B[0]-p[0];
+    const seg=hav(A,B);if(Math.min(Math.abs(ay),Math.abs(by))>0.01&&Math.sign(ay)===Math.sign(by)){acc+=seg;continue}
+    const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(ax+t*dx,ay+t*dy)*111320;if(d<best){best=d;at=acc+t*seg}acc+=seg}
+  return best<=lim?at:-1}
+function hzOnRoute(r){if(!HZ.d||!r||!r.coords||r.coords.length<2||S.mode==='foot')return[];const now=Date.now()/1000,end=now+(r.dur||0)+1800,out=[];
+  let lo=[90,180],hi=[-90,-180];for(const c of r.coords){lo=[Math.min(lo[0],c[0]),Math.min(lo[1],c[1])];hi=[Math.max(hi[0],c[0]),Math.max(hi[1],c[1])]}
+  for(const x of hzItems()){if(x.a[0]<lo[0]-0.01||x.a[0]>hi[0]+0.01||x.a[1]<lo[1]-0.01||x.a[1]>hi[1]+0.01)continue;if(x.k==='lcs'&&!hzActive(x,now,end))continue;
+    if(x.k==='lcs'&&/Moving|Traffic Break/.test(x.typ)&&x.s>now)continue;
+    let at=hzNearLine(r.coords,x.a);if(at<0&&x.b!==x.a)at=hzNearLine(r.coords,x.b);if(at>=0)out.push({x,at})}
+  return out.sort((a,b)=>a.at-b.at)}
+function hzWarn(r){const l=hzOnRoute(r);if(!l.length)return[];const now=Date.now()/1000;
+  const seen=new Set();return l.filter(({x})=>{const k=x.k+x.typ+(x.rt||'')+(x.pl||x.loc||'');return!seen.has(k)&&seen.add(k)}).slice(0,3).map(({x,at})=>{const w=x.k==='chp'?(hzRu(HZ_CHP,x.typ)||x.typ):(HZ_TYP[x.typ]||x.typ)+(hzRu(HZ_WORK,x.work)?' — '+hzRu(HZ_WORK,x.work):'');
+    const when=x.k==='lcs'?(x.s>now?' · с '+hzTime(x.s):'')+(x.e?' · до '+hzTime(x.e):''):'';
+    return`<div class="warn">${x.k==='chp'?'⚠':x.typ==='Full'?'⛔':'🚧'} Через ${fmtDist(at)}: ${w}${x.rt?' ('+x.rt+')':''}${when}</div>`}).concat(l.length>3?[`<div class="info">и ещё ${l.length-3} — значки на карте</div>`]:[])}
+/* полностью перекрытые сейчас участки — сервер маршрутов объезжает их */
+function hzExclude(from,to){if(!HZ.d||S.mode!=='car')return[];const now=Date.now()/1000,out=[];
+  for(const x of hzItems()){if(x.k!=='lcs'||x.typ!=='Full'||!hzActive(x,now,now))continue;
+    for(const p of x.a===x.b||(x.a[0]===x.b[0]&&x.a[1]===x.b[1])?[x.a]:[x.a,x.b]){if(hav(p,from)<400||hav(p,to)<400)continue;
+      if(Math.abs(p[0]-from[0])>3||Math.abs(p[1]-from[1])>4)continue;const dy=0.00025,dx=0.00025/Math.cos(p[0]*Math.PI/180);
+      out.push([[p[1]-dx,p[0]-dy],[p[1]+dx,p[0]-dy],[p[1]+dx,p[0]+dy],[p[1]-dx,p[0]+dy],[p[1]-dx,p[0]-dy]])}}
+  return out.slice(0,30)}
+/* в поездке: предупредить один раз, когда до опасности на маршруте меньше 1,5 км */
+function hzNavCheck(){if(!nav||!routeData||!HZ.d)return;const now=Date.now();if(now-(hzNavCheck.t||0)<5000)return;hzNavCheck.t=now;
+  const pos=nav.along;if(pos==null)return;if(nav.hzR!==routeData){nav.hzR=routeData;nav.hz=hzOnRoute(routeData)}
+  for(const {x,at} of nav.hz){const d=at-pos;if(d<0||d>1500)continue;const id=x.k+x.a.join()+x.typ;if(HZ.told.has(id))continue;HZ.told.add(id);
+    const t=x.k==='chp'?(hzRu(HZ_CHP,x.typ)||'происшествие'):(HZ_TYP[x.typ]||'работы на дороге');toast('⚠ Через '+fmtDist(d)+': '+t,6000);try{speak('Внимание, через '+sayDist(d)+': '+t)}catch{}}}
+setTimeout(()=>hzLoad(),2500);setInterval(()=>hzLoad(),5*60000);addEventListener('online',()=>setTimeout(()=>hzLoad(true),2000));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)hzLoad()});
+
+/* ---------- Ограничение скорости: тег maxspeed из скачанных дорог, а если его там нет — маленький запрос онлайн ---------- */
+function parseMs(v){if(!v)return 0;const m=String(v).trim().match(/^(\d+(?:\.\d+)?)\s*(mph|km\/h|kmh|knots)?$/);if(!m)return 0;let n=+m[1];if(m[2]==='mph')n*=1.609344;else if(m[2]==='knots')n*=1.852;return Math.round(n*10)/10}
+const SL={tiles:new Map(),on:new Map(),onWays:[],qAt:null,qT:0,cur:null,busy:false,t:0,seen:0,ms:null};
+const SL_HW=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/;
+async function slTileW(key){const h=SL.tiles.get(key);if(h&&(h.w||Date.now()-h.t<30000))return h.w;let w=null;try{const r=await kv.get('ways',key);w=r&&r.w||null}catch{}
+  SL.tiles.set(key,{w,t:Date.now()});if(SL.tiles.size>36)SL.tiles.delete(SL.tiles.keys().next().value);return w}
+function slNear(ll,ws,head){let best=null;const k0=Math.cos(ll[0]*Math.PI/180);
+  for(const w of ws){if(!SL_HW.test(w.h))continue;const c=w.c;
+    for(let j=0;j+3<c.length;j+=2){const ay=c[j]/1e6-ll[0],by=c[j+2]/1e6-ll[0];if(Math.abs(ay)>0.0006&&Math.abs(by)>0.0006&&Math.sign(ay)===Math.sign(by))continue;
+      const ax=(c[j+1]/1e6-ll[1])*k0,bx=(c[j+3]/1e6-ll[1])*k0,dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;let t=L2?-(ax*dx+ay*dy)/L2:0;t=t<0?0:t>1?1:t;
+      const d=Math.hypot(ax+t*dx,ay+t*dy)*111320;if(d>30)continue;let pen=0;
+      if(head!=null&&L2>0){const br=(Math.atan2(dx,dy)*180/Math.PI+360)%360;let df=Math.abs(br-head)%180;df=Math.min(df,180-df);pen=df>35?25:0}
+      const sc=d+pen-(SL.cur&&w.i===SL.cur.i?6:0);if(!best||sc<best.sc)best={sc,d,w}}}return best}
+async function slOnline(ll){const now=Date.now();if(now-SL.qT<20000||(SL.qAt&&hav(SL.qAt,ll)<250&&now-SL.qT<120000))return;SL.qT=now;SL.qAt=ll;
+  const q=`[out:json][timeout:10];way(around:200,${ll[0].toFixed(5)},${ll[1].toFixed(5)})["highway"]["maxspeed"];out tags geom;`;
+  for(const ep of OP_EPS){if(OP_BAD[ep]>now)continue;try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),12000);
+    const r=await fetch(ep,{method:'POST',body:new URLSearchParams({data:q}),signal:ac.signal});clearTimeout(tm);if(!r.ok)throw 0;const js=await r.json();
+    for(const w of js.elements||[]){if(!w.geometry)continue;const ms=parseMs(w.tags.maxspeed);SL.on.set(w.id,ms);if(SL.onWays.some(o=>o.i===w.id))continue;
+      const c=new Int32Array(w.geometry.length*2);w.geometry.forEach((g,i)=>{c[2*i]=Math.round(g.lat*1e6);c[2*i+1]=Math.round(g.lon*1e6)});SL.onWays.push({i:w.id,h:w.tags.highway,ms,c})}
+    if(SL.onWays.length>400)SL.onWays.splice(0,SL.onWays.length-400);return}catch{}}}
+async function slUpdate(ll,head){if(S.mode!=='car'||!(driving||nav)){slShow(null,true);return}const now=Date.now();if(SL.busy||now-SL.t<1500)return;SL.busy=true;SL.t=now;
+  try{const [x,y]=rdXY(ll);let ws=[];for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){const w=await slTileW(`rd2:${x+dx}/${y+dy}`);if(w)ws=ws.concat(w)}
+    let b=slNear(ll,ws,head),ms=b?b.w.ms:undefined;if(b&&ms===undefined&&SL.on.has(b.w.i))ms=SL.on.get(b.w.i);
+    if(!b||ms===undefined){const o=slNear(ll,SL.onWays,head);if(o&&(!b||o.d<b.d+10)){b=o;ms=o.w.ms}}
+    if((!b||ms===undefined)&&navigator.onLine)slOnline(ll);
+    SL.cur=b?b.w:null;slShow(b&&ms?ms:null)}finally{SL.busy=false}}
+function slShow(ms,now){const el=$('lim');if(!ms){if(now||Date.now()-SL.seen>8000){el.hidden=true;SL.ms=null;slOver()}return}
+  SL.seen=Date.now();if(SL.ms!==ms||el.hidden||el.dataset.u!==S.units){const v=S.units==='mi'?Math.round(ms/1.609344):Math.round(ms);el.dataset.u=S.units;
+    el.className='lim '+(S.units==='mi'?'us':'eu');el.innerHTML=S.units==='mi'?`<small>SPEED<br>LIMIT</small><b>${v}</b>`:`<b>${v}</b>`;el.hidden=false}SL.ms=ms;slOver()}
+function slOver(){const over=!!(SL.ms&&!$('lim').hidden&&lastKmh>SL.ms+(S.units==='mi'?4.8:5));$('dash').classList.toggle('over',over)}
 
 /* ---------- Ручное обновление ---------- */
 let reg=null;
