@@ -477,7 +477,7 @@ body.replaying.rpcam .bottom{display:flex!important;bottom:calc(env(safe-area-in
 </div>
 <div id="busy" role="status" aria-live="polite"><span class="sp"></span><span id="busyTxt"></span><div class="bb"><div id="busyBar"></div></div></div>
 <script>
-const VERSION='0.80 бета';
+const VERSION='0.81 бета';
 const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let toastT;function toast(t,ms=2200){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)}
@@ -2008,7 +2008,8 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       if(sec<1e8){const m=Math.round(sec/60);eta=m<1?' · меньше минуты':' · ещё ~'+(m>90?(m/60).toFixed(1).replace('.',',')+' ч':m+' мин')}
       const pr=[];if(ft<1||tq.length)pr.push(`карта ${tps.toFixed(tps<10?1:0).replace('.',',')} плиток/с (${fmtMB(bps)}/с)`);if(bDone<nB)pr.push(`дороги ${rpm.toFixed(rpm<10?1:0).replace('.',',')} кусков/мин`);
       if(cq.length)pr.push(`слои ${(lps*60).toFixed(1).replace('.',',')} участков/мин`);sp=pr.length?'Скорость: '+pr.join(' · '):'';z.sp=sp}
-    z.p=Math.min(0.999,f);const txt=(ft>=1&&!tq.length?'карта готова ✓ · ':'')+`дороги ${Math.floor(bDone)}/${nB}`+(ft>=1&&!tq.length?'':` · карта ${tDone}/${Math.round(estT)}`)+(cq.length?` · слои ${lDone}/${lDone+cq.length}`:'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
+    const rOk=roadsLeft<=0,mOk=rOk&&!tq.length&&tDone>=seen.size,nLt=cqN||0;
+    z.p=Math.min(0.999,f);const txt=(rOk?'Дороги ✓':`Дороги ${Math.floor(bDone)}/${nB}`)+' · '+(mOk?'Карта ✓':`Карта ${Math.min(99,Math.round(ft*100))}%`)+(nLt?' · '+(!rOk?'Слои — в очереди':lDone>=nLt?'Слои ✓':`Слои ${lDone}/${nLt}`):'')+eta;busySet(bid,`Зона «${z.name}»: ${txt}`,z.p);zRowUpd(z,txt)};
   const roadW=async wi=>{while(bq.length&&live()){while(opPrio&&live())await sleep(500);const [L,X,Y]=bq.shift();
       const kids=await zBlock(L,X,Y,z.force,wi,have);
       if(kids){addDetail(kids);const ix=rdIndex();kids.forEach(k=>{const e=ix['rd2:'+k];if(e)z.bytes=(z.bytes||0)+(e.b||0)})}else if(L===13&&!bq.retry?.has(X+'/'+Y)){(bq.retry=bq.retry||new Set()).add(X+'/'+Y);bq.push([13,X,Y]);continue}   // не вышло — попробуем ещё раз в конце   // большой город не пролез — делим на 4
@@ -2024,7 +2025,10 @@ async function zRun(){if(zJob)return;const z=zones.find(x=>x.st==='wait');if(!z)
       const hit=cache&&await cache.match(key);if(hit){z.bytes=(z.bytes||0)+(+hit.headers.get('content-length')||12000)}else{const r=await fetch(u,{mode:'cors'});if(!r.ok)fail++;else{if(!navigator.serviceWorker?.controller&&cache)await cache.put(key,r.clone());const nb=+r.headers.get('content-length')||(await r.clone().blob()).size;z.bytes=(z.bytes||0)+nb;netB+=nb}}}catch{fail++}
       if(!(++tDone%15))upd()}};
   const cells=cellsIn({getNorth:()=>z.bb[2],getSouth:()=>z.bb[0],getWest:()=>z.bb[1],getEast:()=>z.bb[3]}),cq=cells.length<=120?[...cells]:[];
-  const layerW=async()=>{while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++}};   // велодорожки, знаки, улицы — параллельно
+  const cqN=cq.length;
+  const layerW=async()=>{while(roadsLeft>0&&live())await sleep(500);   // слои с того же сервера, что дороги, — после дорог
+    if(live()&&nB)toast('Дороги зоны «'+z.name+'» готовы — маршруты без интернета уже работают',3500);
+    while(cq.length&&live()){const ce=cq.shift();await loadCell(ce,true);await loadSig(ce,true);await loadStreets(ce,true);lDone++;upd()}};   // велодорожки, знаки, улицы — параллельно
   try{upd();await Promise.all([roadW(0),roadW(1),roadW(2),...[0,1,2,3,4,5].map(tileW),layerW()]);
     if(zJob.stop){z.st='stop'}else if(!navigator.onLine){z.st='part';toast('Пропал интернет — зона скачана не до конца. «Докачать», когда появится связь',4500)}
     else{z.st=fail>3+seen.size*0.03||z.roadFail?'part':'ok';if(z.st==='ok'){z.p=1;delete z.force;z.t=Date.now();delete z.txt}
