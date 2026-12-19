@@ -1,0 +1,22 @@
+name: roads
+# Раз в месяц (и по кнопке): дороги Калифорнии из OpenStreetMap (Geofabrik) → файлы по районам в ветке roads.
+on:
+  schedule: [{cron: '23 10 2 * *'}]
+  workflow_dispatch:
+  push: {paths: ['tools/roads.py', '.github/workflows/roads.yml']}
+permissions: {contents: write}
+concurrency: {group: roads, cancel-in-progress: true}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y osmium-tool >/dev/null && pip install -q osmium
+      - run: curl -sSfL -o ca.osm.pbf https://download.geofabrik.de/north-america/us/california-latest.osm.pbf && ls -la ca.osm.pbf
+      - run: osmium tags-filter -o hw.osm.pbf ca.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street,service,cycleway,path,track,footway,pedestrian,steps && rm ca.osm.pbf && ls -la hw.osm.pbf
+      - run: python3 tools/roads.py hw.osm.pbf out && du -sh out
+      - run: |
+          cd out && git init -q && git checkout -q -b roads && git add -A
+          git -c user.name=sirdit-bot -c user.email=sirdit-bot@users.noreply.github.com commit -qm "roads $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" roads
